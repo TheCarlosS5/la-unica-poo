@@ -8,9 +8,15 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/php/config/entorno.php';
-require_once __DIR__ . '/php/config/seguridad.php';
-exigirAceptacionTerminos();
+use LaUnica\Core\Entorno;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Seguridad;
+
+require_once __DIR__ . '/src/autoload.php';
+Entorno::inicializar();
+ManejadorErrores::registrarHandlersGlobales();
+Seguridad::enviarEncabezadosHttp();
+Seguridad::exigirAceptacionTerminos();
 
 // Cargar página principal del sistema
 require __DIR__ . '/php/inicio/main.php';

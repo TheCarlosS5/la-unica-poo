@@ -13,19 +13,21 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/php/config/entorno.php';
-require_once __DIR__ . '/php/config/seguridad.php';
-sesionDisponible();
+use LaUnica\Core\Entorno;
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Seguridad;
 
-date_default_timezone_set('America/Bogota');
-
-function h(mixed $valor): string {
-    return htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-}
+require_once __DIR__ . '/src/autoload.php';
+Entorno::inicializar();
+ManejadorErrores::registrarHandlersGlobales();
+Seguridad::enviarEncabezadosHttp();
+Seguridad::iniciarSesion();
 
 // Comprobación de estado
-$terminosAceptados = !empty($_SESSION['terminos_aceptados']) || (!empty($_COOKIE['la_unica_terminos']) && $_COOKIE['la_unica_terminos'] === 'aceptados');
+$terminosAceptados = Seguridad::terminosAceptados();
 $fueRechazado = isset($_GET['rechazado']) && $_GET['rechazado'] === '1';
+$tokenCsrf = Seguridad::obtenerTokenCsrf() ?? '';
 
 $fechaActualizacion = '22 de noviembre de 2026';
 $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
@@ -565,7 +567,7 @@ $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
                     </svg>
                 </a>
                 <form action="procesar_terminos.php" method="post" style="display:inline;">
-                <input type="hidden" name="csrf_token" value="<?= h(obtenerTokenCsrf()) ?>">
+                <input type="hidden" name="csrf_token" value="<?= Formateador::escapar($tokenCsrf) ?>">
                     <button type="submit" name="rechazar" class="btn-nav btn-nav-rechazar">
                         <span>Revocar y salir</span>
                     </button>
@@ -592,7 +594,7 @@ $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
 
             <!-- Cuerpo del Recuadro: Pasos Ágiles -->
             <form action="procesar_terminos.php" method="post" id="formTerminos">
-                <input type="hidden" name="csrf_token" value="<?= h(obtenerTokenCsrf()) ?>">
+                <input type="hidden" name="csrf_token" value="<?= Formateador::escapar($tokenCsrf) ?>">
                 <div class="recuadro-cuerpo">
                     <!-- Paso 1: Bienvenida y Alcance PAC -->
                     <div class="paso-seccion activo" data-paso="1">
@@ -740,7 +742,7 @@ $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
 
     <footer class="pie-portal">
         <span>La Única · Almacén y Comercio Local</span> ·
-        <span>Vigencia <?= h($fechaActualizacion) ?></span>
+        <span>Vigencia <?= Formateador::escapar($fechaActualizacion) ?></span>
     </footer>
 </div>
 

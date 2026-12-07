@@ -2,14 +2,43 @@
 /**
  * Archivo: eliminar_producto.php
  * Módulo: Productos — eliminación protegida.
- * Propósito: confirmar la baja de un producto que no tenga historial de facturación.
- * Funcionamiento: exige POST, valida ID y CSRF, muestra una confirmación y, al confirmarse, consulta
- * detalle_facturas antes de ejecutar DELETE con una sentencia preparada.
- * Puntos clave: los productos referenciados por facturas no se eliminan; se informa el resultado
- * sin exponer errores técnicos al navegador.
+ * Propósito: confirmar la baja de un producto sin historial de facturación vía ProductoServicio.
+ * Puntos clave: exige POST con CSRF, confirma en dos pasos y delega la integridad referencial al servicio.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Core\ConexionBD;
+use LaUnica\Core\ConfiguracionBD;
+use LaUnica\Core\Entorno;
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Seguridad;
+use LaUnica\Core\Validador;
+use LaUnica\Excepciones\ExcepcionDominio;
+use LaUnica\Repositorios\AuditoriaRepositorio;
+use LaUnica\Repositorios\ProductoRepositorio;
+use LaUnica\Servicios\ProductoServicio;
+
 require __DIR__ . '/../config/conexion.php';
+
+$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
+    ? Formateador::escapar($valor)
+    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$validarIdCampo = static function (mixed $valor): ?int {
+    if (method_exists(Validador::class, 'id')) {
+        return Validador::id($valor);
+    }
+    $numero = filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+    return $numero === false ? null : (int)$numero;
+};
+$tokenCsrf = method_exists(Seguridad::class, 'obtenerTokenCsrf')
+    ? Seguridad::obtenerTokenCsrf()
+    : (function_exists('obtenerTokenCsrf') ? obtenerTokenCsrf() : null);
+$validarCsrf = static fn (mixed $token): bool => method_exists(Seguridad::class, 'validarTokenCsrf')
+    ? Seguridad::validarTokenCsrf($token)
+    : (function_exists('validarTokenCsrf') ? (bool)validarTokenCsrf($token) : false);
+$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
 
 $titulo = 'Eliminar producto';
 $seccionActiva = 'productos';
@@ -18,15 +47,14 @@ $mensajeResultado = '';
 $esError = false;
 $mostrarConfirmacion = false;
 $nombreProducto = '';
-$tokenCsrf = obtenerTokenCsrf();
 
-$idProducto = validarId($_POST['id_producto'] ?? '');
+$idProducto = $validarIdCampo($_POST['id_producto'] ?? '');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     http_response_code(400);
     $mensajeResultado = 'Solicitud no válida.';
     $esError = true;
-} elseif (!validarTokenCsrf($_POST['csrf_token'] ?? null)) {
+} elseif (!$validarCsrf($_POST['csrf_token'] ?? null)) {
     http_response_code(403);
     $mensajeResultado = 'No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.';
     $esError = true;
@@ -36,52 +64,42 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     $esError = true;
 } else {
     try {
-        $consulta = $conexion->prepare('SELECT nombre FROM productos WHERE id_producto = ?');
-        $consulta->bind_param('i', $idProducto);
-        $consulta->execute();
-        $consulta->bind_result($nombreProducto);
-        $existe = $consulta->fetch();
-        $consulta->close();
+        $conexionBd = ($bd ?? null) instanceof ConexionBD
+            ? $bd
+            : new ConexionBD(ConfiguracionBD::cargar());
+        $servicioProductos = new ProductoServicio(
+            new ProductoRepositorio($conexionBd),
+            new AuditoriaRepositorio($conexionBd)
+        );
+        $esConfirmado = (($_POST['confirmar'] ?? '') === 'si');
 
-        if (!$existe) {
-            http_response_code(404);
-            $mensajeResultado = 'No se encontró el producto.';
-            $esError = true;
-        } else {
-            $esConfirmado = (($_POST['confirmar'] ?? '') === 'si');
-
-            if (!$esConfirmado) {
-                $mostrarConfirmacion = true;
+        if (!$esConfirmado) {
+            $producto = $servicioProductos->obtener($idProducto);
+            if ($producto === null) {
+                http_response_code(404);
+                $mensajeResultado = 'No se encontró el producto.';
+                $esError = true;
             } else {
-                $checkDetalles = $conexion->prepare('SELECT COUNT(*) FROM detalle_facturas WHERE id_producto = ?');
-                $checkDetalles->bind_param('i', $idProducto);
-                $checkDetalles->execute();
-                $checkDetalles->bind_result($totalDetalles);
-                $checkDetalles->fetch();
-                $checkDetalles->close();
-
-                if ($totalDetalles > 0) {
-                    $mensajeResultado = 'No se puede eliminar: el producto aparece en detalles de factura.';
-                    $esError = true;
-                } else {
-                    $eliminar = $conexion->prepare('DELETE FROM productos WHERE id_producto = ?');
-                    $eliminar->bind_param('i', $idProducto);
-                    $ejecutado = $eliminar->execute();
-
-                    if ($ejecutado && $eliminar->affected_rows === 1) {
-                        registrarAccion($conexion, 'Productos', 'Eliminar', 'Producto #' . $idProducto . ' «' . $nombreProducto . '» eliminado.');
-                        $mensajeResultado = 'Producto eliminado correctamente.';
-                        $esError = false;
-                    } else {
-                        $mensajeResultado = 'No se encontró el producto o no se pudo eliminar.';
-                        $esError = true;
-                    }
-                    $eliminar->close();
-                }
+                $nombreProducto = $producto->nombre();
+                $mostrarConfirmacion = true;
             }
+        } else {
+            $servicioProductos->eliminar($idProducto);
+            $mensajeResultado = 'Producto eliminado correctamente.';
+            $esError = false;
         }
+    } catch (ExcepcionDominio $e) {
+        if (in_array((int)$e->getCode(), [400, 404, 409], true)) {
+            http_response_code((int)$e->getCode());
+        }
+        $mensajeResultado = $e->getMessage();
+        $esError = true;
     } catch (Throwable $e) {
-        registrarErrorServidor('eliminar_producto', $e);
+        if (method_exists(ManejadorErrores::class, 'registrar')) {
+            ManejadorErrores::registrar('eliminar_producto', $e);
+        } elseif (function_exists('registrarErrorServidor')) {
+            registrarErrorServidor('eliminar_producto', $e);
+        }
         $mensajeResultado = 'Error en el servidor al procesar la eliminación.';
         $esError = true;
     }
@@ -92,7 +110,7 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_productos.php">Productos</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -126,9 +144,9 @@ require __DIR__ . '/../includes/menu.php';
 
             <dl class="tarjeta-registro-eliminar">
                 <dt>ID Producto</dt>
-                <dd><span class="chip-id">#<?= h($idProducto) ?></span></dd>
+                <dd><span class="chip-id">#<?= $escapar($idProducto) ?></span></dd>
                 <dt>Nombre</dt>
-                <dd><?= h($nombreProducto) ?></dd>
+                <dd><?= $escapar($nombreProducto) ?></dd>
             </dl>
 
             <div class="nota nota-informativa" style="margin: 0;">
@@ -142,9 +160,9 @@ require __DIR__ . '/../includes/menu.php';
 
         <form method="post" action="eliminar_producto.php">
             <?php if ($tokenCsrf !== null): ?>
-                <input type="hidden" name="csrf_token" value="<?= h($tokenCsrf) ?>">
+                <input type="hidden" name="csrf_token" value="<?= $escapar($tokenCsrf) ?>">
             <?php endif; ?>
-            <input type="hidden" name="id_producto" value="<?= h($idProducto) ?>">
+            <input type="hidden" name="id_producto" value="<?= $escapar($idProducto) ?>">
             <input type="hidden" name="confirmar" value="si">
             <div class="panel-confirmacion-pie">
                 <a class="boton secundario" href="ver_productos.php">Cancelar</a>
@@ -173,7 +191,7 @@ require __DIR__ . '/../includes/menu.php';
                     <?php endif; ?>
                 </svg>
                 <div class="alerta-contenido">
-                    <strong><?= $esError ? 'Operación bloqueada' : 'Operación exitosa' ?>:</strong> <?= h($mensajeResultado) ?>
+                    <strong><?= $esError ? 'Operación bloqueada' : 'Operación exitosa' ?>:</strong> <?= $escapar($mensajeResultado) ?>
                 </div>
             </div>
 

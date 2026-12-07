@@ -1,34 +1,27 @@
 <?php
-/** Descarga las mismas filas y filtros mostrados por el reporte. */
+/**
+ * Archivo: exportar_csv.php
+ * Módulo: Reportes — puente de compatibilidad hacia ExportadorCsv.
+ */
+
+declare(strict_types=1);
+
+use LaUnica\Servicios\ExportadorCsv;
+
+if (PHP_SAPI !== 'cli' && realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
+    http_response_code(404);
+    exit;
+}
+
+require_once dirname(__DIR__, 2) . '/src/autoload.php';
+
+/**
+ * Compatibilidad con llamadas previas: delega en LaUnica\Servicios\ExportadorCsv.
+ *
+ * @param array<int, array<string, string>> $columnas
+ * @param array<int, array<string, mixed>> $filas
+ */
 function exportarReporteCsv(string $nombre, array $columnas, array $filas, bool $disponible): void
 {
-    if (($_GET['formato'] ?? null) !== 'csv') {
-        return;
-    }
-    if (!$disponible) {
-        http_response_code(422);
-        exit('El reporte no está disponible con estos filtros.');
-    }
-
-    header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="' . $nombre . '.csv"');
-    $salida = fopen('php://output', 'wb');
-    fwrite($salida, "\xEF\xBB\xBF");
-    fputcsv($salida, array_column($columnas, 'titulo'), ';', '"', '', "\r\n");
-    foreach ($filas as $fila) {
-        $valores = [];
-        foreach ($columnas as $columna) {
-            $valor = (string)($fila[$columna['campo']] ?? '');
-            if (($columna['tipo'] ?? '') === 'moneda') {
-                $valor = str_replace('.', ',', $valor);
-            } elseif (preg_match('/^[\p{Z}\s]*[=+\-@\t\r\n]/u', $valor)) {
-                // Las hojas de cálculo deben abrir los nombres como texto, incluso si empiezan con "=".
-                $valor = "'" . $valor;
-            }
-            $valores[] = $valor;
-        }
-        fputcsv($salida, $valores, ';', '"', '', "\r\n");
-    }
-    fclose($salida);
-    exit;
+    ExportadorCsv::exportarSiSolicitado($nombre, $columnas, $filas, $disponible);
 }

@@ -7,6 +7,10 @@
  * el menú, la cabecera y la navegación del sistema.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Core\Formateador;
+
 require __DIR__ . '/../config/conexion.php';
 
 $titulo = 'Manual técnico';
@@ -28,9 +32,9 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
-            <a href="<?= h($baseUrl) ?>/php/sobre_nosotros/index.php">Sobre nosotros</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/index.php">Sobre nosotros</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span aria-current="page">Manual técnico</span>
         </nav>
@@ -38,7 +42,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="encabezado-descripcion">Consulta la instalación, la configuración, la base de datos y el mantenimiento de La Única. Usa los controles del visor para cambiar de página, buscar texto y ajustar el zoom.</p>
     </div>
     <div class="encabezado-acciones">
-        <a class="boton secundario" href="<?= h($baseUrl) ?>/php/sobre_nosotros/index.php">
+        <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/index.php">
             <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
             <span>Volver a Sobre nosotros</span>
         </a>
@@ -58,14 +62,14 @@ require __DIR__ . '/../includes/menu.php';
         <div class="manual-pdf-marco">
             <iframe
                 class="manual-pdf-visor"
-                src="<?= h($manualUrl) ?>#view=FitH"
+                src="<?= Formateador::escapar($manualUrl) ?>#view=FitH"
                 title="Manual técnico de La Única en formato PDF"
                 loading="eager">
                 Tu navegador no permite mostrar PDF dentro de la página.
-                <a href="<?= h($manualUrl) ?>">Consultar el archivo del manual</a>.
+                <a href="<?= Formateador::escapar($manualUrl) ?>">Consultar el archivo del manual</a>.
             </iframe>
         </div>
-        <p class="manual-panel-descripcion">Si el visor no aparece, <a href="<?= h($manualUrl) ?>" download>descarga el PDF para consultarlo</a>.</p>
+        <p class="manual-panel-descripcion">Si el visor no aparece, <a href="<?= Formateador::escapar($manualUrl) ?>" download>descarga el PDF para consultarlo</a>.</p>
     <?php else: ?>
         <div class="mensaje error alerta alerta-error" role="alert">
             No se encontró <code>referencias/manual_tecnico.pdf</code>. Verifica que el documento esté dentro de la carpeta <code>referencias</code> del proyecto.
