@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace LaUnica\Servicios;
 
-use LaUnica\Core\Entorno;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\Paginador;
 use LaUnica\Core\Validador;
@@ -20,7 +19,6 @@ use RuntimeException;
  */
 final class ProductoServicio
 {
-    private const ENTERO_MAXIMO_DEFECTO = 2147483647;
     private const LONGITUD_MAXIMA_NOMBRE = 100;
     private const LONGITUD_MAXIMA_UNIDAD = 20;
     private const CODIGO_FK_MYSQL = 1451;
@@ -38,7 +36,7 @@ final class ProductoServicio
     public function listarPaginado(string $buscar = '', int $pagina = 1): array
     {
         $termino = trim($buscar);
-        if (self::longitud($termino) > self::LONGITUD_MAXIMA_NOMBRE) {
+        if (Validador::longitud($termino) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion('La búsqueda admite hasta 100 caracteres.', 'buscar');
         }
         if ($this->paginador === null) {
@@ -77,7 +75,7 @@ final class ProductoServicio
             'Crear',
             'Producto #' . $idProducto . ' «' . $datos['nombre'] . '» creado: '
             . $datos['stock'] . ' ' . $datos['unidad'] . ' a '
-            . self::formatearMonedaCop($datos['precio']) . '.'
+            . Formateador::monedaCop($datos['precio']) . '.'
         );
 
         return $idProducto;
@@ -183,7 +181,7 @@ final class ProductoServicio
         string $precioTexto
     ): array {
         $nombreLimpio = trim($nombre);
-        if ($nombreLimpio === '' || self::longitud($nombreLimpio) > self::LONGITUD_MAXIMA_NOMBRE) {
+        if ($nombreLimpio === '' || Validador::longitud($nombreLimpio) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion(
                 'El nombre es obligatorio y admite hasta 100 caracteres.',
                 'nombre'
@@ -191,14 +189,14 @@ final class ProductoServicio
         }
 
         $unidadLimpia = trim($unidad);
-        if ($unidadLimpia === '' || self::longitud($unidadLimpia) > self::LONGITUD_MAXIMA_UNIDAD) {
+        if ($unidadLimpia === '' || Validador::longitud($unidadLimpia) > self::LONGITUD_MAXIMA_UNIDAD) {
             throw new ExcepcionValidacion(
                 'La unidad es obligatoria y admite hasta 20 caracteres.',
                 'unidad_medida'
             );
         }
 
-        $stockValido = self::validarEntero(trim($stockTexto), 0);
+        $stockValido = Validador::entero(trim($stockTexto), 0);
         if ($stockValido === null) {
             throw new ExcepcionValidacion(
                 'Las existencias deben ser un entero no negativo.',
@@ -207,7 +205,7 @@ final class ProductoServicio
         }
 
         $precioLimpio = trim($precioTexto);
-        if (!self::esPrecioDecimalValido($precioLimpio)) {
+        if (!Validador::precioDecimal($precioLimpio)) {
             throw new ExcepcionValidacion(
                 'El precio debe ser no negativo y tener máximo dos decimales.',
                 'precio_unitario'
@@ -239,51 +237,10 @@ final class ProductoServicio
             $cambios[] = 'stock ' . $actual->stock() . ' → ' . $datos['stock'];
         }
         if ((float)$datos['precio'] !== (float)$actual->precioUnitario()) {
-            $cambios[] = 'precio ' . self::formatearMonedaCop($actual->precioUnitario())
-                . ' → ' . self::formatearMonedaCop($datos['precio']);
+            $cambios[] = 'precio ' . Formateador::monedaCop($actual->precioUnitario())
+                . ' → ' . Formateador::monedaCop($datos['precio']);
         }
 
         return $cambios;
-    }
-
-    private static function validarEntero(string $valor, int $minimo): ?int
-    {
-        if (method_exists(Validador::class, 'entero')) {
-            return Validador::entero($valor, $minimo);
-        }
-
-        $maximo = class_exists(Entorno::class) ? Entorno::ENTERO_MAXIMO : self::ENTERO_MAXIMO_DEFECTO;
-        $numero = filter_var($valor, FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => $minimo, 'max_range' => $maximo],
-        ]);
-
-        return $numero === false ? null : (int)$numero;
-    }
-
-    private static function longitud(string $valor): int
-    {
-        if (method_exists(Validador::class, 'longitud')) {
-            return Validador::longitud($valor);
-        }
-
-        return mb_strlen($valor, 'UTF-8');
-    }
-
-    private static function esPrecioDecimalValido(string $valor): bool
-    {
-        if (method_exists(Validador::class, 'precioDecimal')) {
-            return Validador::precioDecimal($valor);
-        }
-
-        return preg_match('/^\d{1,8}(?:\.\d{1,2})?$/', $valor) === 1;
-    }
-
-    private static function formatearMonedaCop(string|float|int $valor): string
-    {
-        if (method_exists(Formateador::class, 'monedaCop')) {
-            return Formateador::monedaCop($valor);
-        }
-
-        return '$' . number_format((float)$valor, 2, ',', '.') . ' COP';
     }
 }
