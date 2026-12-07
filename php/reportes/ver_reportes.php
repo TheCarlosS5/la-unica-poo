@@ -8,6 +8,9 @@
 
 declare(strict_types=1);
 
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+
 require __DIR__ . '/../config/conexion.php';
 require_once __DIR__ . '/datos_reportes.php';
 
@@ -23,7 +26,7 @@ try {
     $resumen = $servicioReportes->obtenerResumenDelDia($hoy);
     $catalogoReportes = $servicioReportes->catalogo();
 } catch (Throwable $e) {
-    registrarErrorReporte('resumen_reportes', $e);
+    ManejadorErrores::registrar('resumen_reportes', $e);
     $errorLectura = true;
     $catalogoReportes = catalogoReportes();
 }
@@ -34,12 +37,12 @@ require __DIR__ . '/acciones_impresion.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= escaparReporte($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span>Reportes</span>
         </nav>
         <h1 class="encabezado-titulo">Reportes</h1>
-        <p class="encabezado-descripcion">Resumen de hoy, <?= escaparReporte(date('d/m/Y')) ?>. Abre cada reporte para ver el detalle o consultar otras fechas.</p>
+        <p class="encabezado-descripcion">Resumen de hoy, <?= Formateador::escapar(date('d/m/Y')) ?>. Abre cada reporte para ver el detalle o consultar otras fechas.</p>
     </div>
 </div>
 
@@ -49,7 +52,7 @@ require __DIR__ . '/acciones_impresion.php';
     <section class="tarjetas reportes-resumen-grid" aria-label="Resumen de hoy">
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Ventas de hoy</h2>
-            <p class="reportes-resumen-valor"><?= escaparReporte(monedaReporte($resumen['total_hoy'])) ?></p>
+            <p class="reportes-resumen-valor"><?= Formateador::escapar(Formateador::monedaCop($resumen['total_hoy'])) ?></p>
             <p class="reportes-resumen-detalle"><?= (int)$resumen['ventas_hoy'] ?> <?= $resumen['ventas_hoy'] === 1 ? 'factura pagada' : 'facturas pagadas' ?>.</p>
             <p>Para caja. Permite cerrar el día y comparar cuánto se vendió en otros períodos.</p>
             <div class="modulo-acciones"><a class="boton" href="ventas.php">Ventas</a></div>
@@ -77,9 +80,9 @@ require __DIR__ . '/acciones_impresion.php';
         <?php foreach ($catalogoReportes as $clave => $reporte): ?>
             <?php if (!in_array($clave, ['clientes', 'detalle_facturas'], true)) { continue; } ?>
             <article class="reportes-resumen-card">
-                <h3 class="modulo-titulo"><?= escaparReporte($reporte['titulo']) ?></h3>
-                <p class="reportes-resumen-descripcion"><?= escaparReporte($reporte['descripcion']) ?></p>
-                <a class="boton secundario" href="<?= escaparReporte($reporte['archivo']) ?>">Consultar reporte</a>
+                <h3 class="modulo-titulo"><?= Formateador::escapar($reporte['titulo']) ?></h3>
+                <p class="reportes-resumen-descripcion"><?= Formateador::escapar($reporte['descripcion']) ?></p>
+                <a class="boton secundario" href="<?= Formateador::escapar($reporte['archivo']) ?>">Consultar reporte</a>
             </article>
         <?php endforeach; ?>
     </div>

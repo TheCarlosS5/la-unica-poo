@@ -8,6 +8,9 @@
 
 declare(strict_types=1);
 
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Validador;
 use LaUnica\Servicios\ExportadorCsv;
 use LaUnica\Servicios\ReporteServicio;
 
@@ -18,9 +21,9 @@ $titulo = 'Ventas';
 $seccionActiva = 'reportes';
 $vistas = ReporteServicio::VISTAS_VENTAS;
 $hoy = date('Y-m-d');
-$desde = leerTextoReporte($_GET + ['desde' => $hoy], 'desde');
-$hasta = leerTextoReporte($_GET + ['hasta' => $hoy], 'hasta');
-$ver = leerTextoReporte($_GET + ['ver' => 'factura'], 'ver');
+$desde = Validador::leerTexto($_GET + ['desde' => $hoy], 'desde');
+$hasta = Validador::leerTexto($_GET + ['hasta' => $hoy], 'hasta');
+$ver = Validador::leerTexto($_GET + ['ver' => 'factura'], 'ver');
 $errorFiltro = '';
 $errorLectura = false;
 $servicioReportes = null;
@@ -43,7 +46,7 @@ try {
 } catch (InvalidArgumentException $e) {
     $errorFiltro = $e->getMessage();
 } catch (Throwable $e) {
-    registrarErrorReporte('reporte_ventas', $e);
+    ManejadorErrores::registrar('reporte_ventas', $e);
     $errorLectura = true;
 }
 
@@ -68,7 +71,7 @@ require __DIR__ . '/acciones_impresion.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= escaparReporte($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_reportes.php">Reportes</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -82,17 +85,17 @@ require __DIR__ . '/acciones_impresion.php';
 <form class="filtros-facturas filtros-historial" method="get" data-carga action="ventas.php" aria-label="Filtrar ventas">
     <div class="campo">
         <label for="desde">Desde</label>
-        <input id="desde" name="desde" type="date" value="<?= escaparReporte($desde) ?>" required>
+        <input id="desde" name="desde" type="date" value="<?= Formateador::escapar($desde) ?>" required>
     </div>
     <div class="campo">
         <label for="hasta">Hasta</label>
-        <input id="hasta" name="hasta" type="date" value="<?= escaparReporte($hasta) ?>" required>
+        <input id="hasta" name="hasta" type="date" value="<?= Formateador::escapar($hasta) ?>" required>
     </div>
     <div class="campo">
         <label for="ver">Ver por</label>
         <select id="ver" name="ver">
             <?php foreach ($vistas as $valor => $texto): ?>
-                <option value="<?= escaparReporte($valor) ?>"<?= $valor === $ver ? ' selected' : '' ?>><?= escaparReporte($texto) ?></option>
+                <option value="<?= Formateador::escapar($valor) ?>"<?= $valor === $ver ? ' selected' : '' ?>><?= Formateador::escapar($texto) ?></option>
             <?php endforeach; ?>
         </select>
     </div>
@@ -103,14 +106,14 @@ require __DIR__ . '/acciones_impresion.php';
 </form>
 
 <?php if ($errorFiltro !== ''): ?>
-    <div class="mensaje error alerta alerta-error" role="alert"><?= escaparReporte($errorFiltro) ?></div>
+    <div class="mensaje error alerta alerta-error" role="alert"><?= Formateador::escapar($errorFiltro) ?></div>
 <?php elseif ($errorLectura): ?>
     <div class="mensaje error alerta alerta-error" role="alert">No se pudo generar el reporte. Revisa que los procedimientos de ventas existan en la base de datos; el detalle quedó en Historial › Errores.</div>
 <?php else: ?>
     <section class="tarjetas reportes-resumen-grid" aria-label="Totales del rango">
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Total vendido</h2>
-            <p class="reportes-resumen-valor"><?= escaparReporte(monedaReporte($totalVendido)) ?></p>
+            <p class="reportes-resumen-valor"><?= Formateador::escapar(Formateador::monedaCop($totalVendido)) ?></p>
             <p class="reportes-resumen-detalle">Solo facturas pagadas.</p>
         </article>
         <article class="reportes-resumen-card">
@@ -120,13 +123,13 @@ require __DIR__ . '/acciones_impresion.php';
         </article>
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Promedio por venta</h2>
-            <p class="reportes-resumen-valor"><?= escaparReporte(monedaReporte($promedio)) ?></p>
+            <p class="reportes-resumen-valor"><?= Formateador::escapar(Formateador::monedaCop($promedio)) ?></p>
             <p class="reportes-resumen-detalle">Total vendido ÷ número de ventas.</p>
         </article>
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Canceladas</h2>
             <p class="reportes-resumen-valor"><?= number_format($canceladas, 0, ',', '.') ?></p>
-            <p class="reportes-resumen-detalle">Por <?= escaparReporte(monedaReporte($totalCancelado)) ?>; no suman al total vendido.</p>
+            <p class="reportes-resumen-detalle">Por <?= Formateador::escapar(Formateador::monedaCop($totalCancelado)) ?>; no suman al total vendido.</p>
         </article>
     </section>
 
@@ -152,11 +155,11 @@ require __DIR__ . '/acciones_impresion.php';
                     <?php foreach ($filas as $factura): ?>
                         <tr>
                             <td><span class="chip-id">#<?= (int)$factura['id_factura'] ?></span></td>
-                            <td><span class="celda-fecha"><?= escaparReporte(date('d/m/Y H:i', strtotime((string)$factura['fecha_factura']))) ?></span></td>
-                            <td><?= escaparReporte($factura['cliente']) ?></td>
-                            <td><span class="estado-factura <?= strtolower(escaparReporte($factura['estado_factura'])) ?>"><span aria-hidden="true"><?= $factura['estado_factura'] === 'Pagado' ? '✓' : '×' ?></span> <?= escaparReporte($factura['estado_factura']) ?></span></td>
-                            <td class="texto-derecha celda-destacada"><?= escaparReporte(monedaReporte($factura['total_factura'])) ?></td>
-                            <td class="texto-derecha no-imprimir-reporte"><a class="boton secundario boton-factura-detalle" href="<?= escaparReporte($baseUrl) ?>/php/facturas/imprimir_factura.php?id=<?= (int)$factura['id_factura'] ?>">Ver factura</a></td>
+                            <td><span class="celda-fecha"><?= Formateador::escapar(date('d/m/Y H:i', strtotime((string)$factura['fecha_factura']))) ?></span></td>
+                            <td><?= Formateador::escapar($factura['cliente']) ?></td>
+                            <td><span class="estado-factura <?= strtolower(Formateador::escapar($factura['estado_factura'])) ?>"><span aria-hidden="true"><?= $factura['estado_factura'] === 'Pagado' ? '✓' : '×' ?></span> <?= Formateador::escapar($factura['estado_factura']) ?></span></td>
+                            <td class="texto-derecha celda-destacada"><?= Formateador::escapar(Formateador::monedaCop($factura['total_factura'])) ?></td>
+                            <td class="texto-derecha no-imprimir-reporte"><a class="boton secundario boton-factura-detalle" href="<?= Formateador::escapar($baseUrl) ?>/php/facturas/imprimir_factura.php?id=<?= (int)$factura['id_factura'] ?>">Ver factura</a></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
@@ -167,7 +170,7 @@ require __DIR__ . '/acciones_impresion.php';
             <table class="tabla">
                 <thead>
                     <tr>
-                        <th scope="col"><?= escaparReporte($vistas[$ver]) ?></th>
+                        <th scope="col"><?= Formateador::escapar($vistas[$ver]) ?></th>
                         <th scope="col" class="texto-derecha">Ventas</th>
                         <th scope="col" class="texto-derecha">Total vendido</th>
                         <th scope="col" class="texto-derecha">Canceladas</th>
@@ -177,11 +180,11 @@ require __DIR__ . '/acciones_impresion.php';
                 <tbody>
                     <?php foreach ($filas as $periodo): ?>
                         <tr>
-                            <td><?= escaparReporte($servicioReportes->etiquetaPeriodo((string)$periodo['inicio_periodo'], $ver)) ?></td>
+                            <td><?= Formateador::escapar($servicioReportes->etiquetaPeriodo((string)$periodo['inicio_periodo'], $ver)) ?></td>
                             <td class="texto-derecha"><?= number_format((int)$periodo['ventas'], 0, ',', '.') ?></td>
-                            <td class="texto-derecha celda-destacada"><?= escaparReporte(monedaReporte($periodo['total_vendido'])) ?></td>
+                            <td class="texto-derecha celda-destacada"><?= Formateador::escapar(Formateador::monedaCop($periodo['total_vendido'])) ?></td>
                             <td class="texto-derecha"><?= number_format((int)$periodo['canceladas'], 0, ',', '.') ?></td>
-                            <td class="texto-derecha"><?= escaparReporte(monedaReporte($periodo['total_cancelado'])) ?></td>
+                            <td class="texto-derecha"><?= Formateador::escapar(Formateador::monedaCop($periodo['total_cancelado'])) ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
