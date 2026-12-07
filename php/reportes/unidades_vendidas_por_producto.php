@@ -7,6 +7,9 @@
 
 declare(strict_types=1);
 
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Validador;
 use LaUnica\Servicios\ExportadorCsv;
 
 require __DIR__ . '/../config/conexion.php';
@@ -15,8 +18,8 @@ require_once __DIR__ . '/datos_reportes.php';
 $titulo = 'Unidades vendidas por producto';
 $seccionActiva = 'reportes';
 $hoy = date('Y-m-d');
-$desde = leerTextoReporte($_GET + ['desde' => $hoy], 'desde');
-$hasta = leerTextoReporte($_GET + ['hasta' => $hoy], 'hasta');
+$desde = Validador::leerTexto($_GET + ['desde' => $hoy], 'desde');
+$hasta = Validador::leerTexto($_GET + ['hasta' => $hoy], 'hasta');
 $errorFiltro = '';
 $errorLectura = false;
 $productos = [];
@@ -32,7 +35,7 @@ try {
 } catch (InvalidArgumentException $e) {
     $errorFiltro = $e->getMessage();
 } catch (Throwable $e) {
-    registrarErrorReporte('reporte_unidades_vendidas', $e);
+    ManejadorErrores::registrar('reporte_unidades_vendidas', $e);
     $errorLectura = true;
 }
 
@@ -50,7 +53,7 @@ require __DIR__ . '/acciones_impresion.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= escaparReporte($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_reportes.php">Reportes</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -64,11 +67,11 @@ require __DIR__ . '/acciones_impresion.php';
 <form class="filtros-facturas" method="get" data-carga action="unidades_vendidas_por_producto.php" aria-label="Filtrar por fechas">
     <div class="campo">
         <label for="desde">Desde</label>
-        <input id="desde" name="desde" type="date" value="<?= escaparReporte($desde) ?>" required>
+        <input id="desde" name="desde" type="date" value="<?= Formateador::escapar($desde) ?>" required>
     </div>
     <div class="campo">
         <label for="hasta">Hasta</label>
-        <input id="hasta" name="hasta" type="date" value="<?= escaparReporte($hasta) ?>" required>
+        <input id="hasta" name="hasta" type="date" value="<?= Formateador::escapar($hasta) ?>" required>
     </div>
     <div class="filtro-acciones">
         <button type="submit">Consultar</button>
@@ -77,14 +80,14 @@ require __DIR__ . '/acciones_impresion.php';
 </form>
 
 <?php if ($errorFiltro !== ''): ?>
-    <div class="mensaje error alerta alerta-error" role="alert"><?= escaparReporte($errorFiltro) ?></div>
+    <div class="mensaje error alerta alerta-error" role="alert"><?= Formateador::escapar($errorFiltro) ?></div>
 <?php elseif ($errorLectura): ?>
     <div class="mensaje error alerta alerta-error" role="alert">No se pudo generar el reporte. Revisa que el procedimiento reporte_unidades_vendidas exista en la base de datos.</div>
 <?php else: ?>
     <section class="tarjetas reportes-resumen-grid" aria-label="Totales del período">
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Total vendido</h2>
-            <p class="reportes-resumen-valor"><?= escaparReporte(monedaReporte($totalVendido)) ?></p>
+            <p class="reportes-resumen-valor"><?= Formateador::escapar(Formateador::monedaCop($totalVendido)) ?></p>
             <p class="reportes-resumen-detalle">Solo facturas pagadas.</p>
         </article>
         <article class="reportes-resumen-card">
@@ -118,10 +121,10 @@ require __DIR__ . '/acciones_impresion.php';
             <tbody>
                 <?php foreach ($productos as $producto): ?>
                     <tr>
-                        <td><?= escaparReporte($producto['producto']) ?></td>
-                        <td><span class="insignia-unidad"><?= escaparReporte($producto['unidad_medida']) ?></span></td>
+                        <td><?= Formateador::escapar($producto['producto']) ?></td>
+                        <td><span class="insignia-unidad"><?= Formateador::escapar($producto['unidad_medida']) ?></span></td>
                         <td class="texto-derecha"><?= number_format((int)$producto['unidades_vendidas'], 0, ',', '.') ?></td>
-                        <td class="texto-derecha celda-destacada"><?= escaparReporte(monedaReporte($producto['total_vendido'])) ?></td>
+                        <td class="texto-derecha celda-destacada"><?= Formateador::escapar(Formateador::monedaCop($producto['total_vendido'])) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
