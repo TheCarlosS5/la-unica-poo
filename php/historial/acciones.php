@@ -3,44 +3,44 @@
  * Archivo: acciones.php
  * Módulo: Historial — log general de acciones.
  * Propósito: consultar lo que se ha hecho en el aplicativo (registros, ediciones, eliminaciones,
- * facturas y cancelaciones), guardado por registrarAccion() en la tabla log_acciones.
+ * facturas y cancelaciones) a través de HistorialServicio y AuditoriaRepositorio.
  * Funcionamiento: filtra por rango de fechas (por defecto, hoy) y por módulo. Solo consulta; no borra.
  */
+
+declare(strict_types=1);
+
+use LaUnica\Core\ConexionBD;
+use LaUnica\Core\ConfiguracionBD;
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Validador;
+use LaUnica\Repositorios\AuditoriaRepositorio;
+use LaUnica\Servicios\HistorialServicio;
 
 require __DIR__ . '/../config/conexion.php';
 
 $titulo = 'Historial de acciones';
 $seccionActiva = 'historial';
-$modulos = ['Clientes', 'Productos', 'Facturas'];
+$modulos = HistorialServicio::MODULOS_VALIDOS;
 $hoy = date('Y-m-d');
-$desde = trim((string)($_GET['desde'] ?? $hoy));
-$hasta = trim((string)($_GET['hasta'] ?? $hoy));
-$modulo = (string)($_GET['modulo'] ?? '');
+$desde = Validador::leerTexto($_GET, 'desde');
+$desde = $desde !== '' ? $desde : $hoy;
+$hasta = Validador::leerTexto($_GET, 'hasta');
+$hasta = $hasta !== '' ? $hasta : $hoy;
+$modulo = Validador::leerTexto($_GET, 'modulo');
 $errorFiltro = '';
 $errorLectura = false;
 $acciones = [];
 
-if (!validarFecha($desde) || !validarFecha($hasta)) {
-    $errorFiltro = 'Ingresa fechas válidas.';
-} elseif ($desde > $hasta) {
-    $errorFiltro = 'La fecha "desde" no puede ser posterior a la fecha "hasta".';
-} elseif ($modulo !== '' && !in_array($modulo, $modulos, true)) {
-    $errorFiltro = 'El módulo seleccionado no es válido.';
-} else {
-    try {
-        $consulta = $conexion->prepare(
-            'SELECT fecha, modulo, accion, descripcion FROM log_acciones '
-            . 'WHERE fecha >= ? AND fecha < ? + INTERVAL 1 DAY AND (? = \'\' OR modulo = ?) '
-            . 'ORDER BY fecha DESC, id_log DESC'
-        );
-        $consulta->bind_param('ssss', $desde, $hasta, $modulo, $modulo);
-        $consulta->execute();
-        $acciones = $consulta->get_result()->fetch_all(MYSQLI_ASSOC);
-        $consulta->close();
-    } catch (Throwable $e) {
-        registrarErrorServidor('leer_historial_acciones', $e);
-        $errorLectura = true;
-    }
+try {
+    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
+    $servicioHistorial = new HistorialServicio(new AuditoriaRepositorio($conexionBd));
+    $acciones = $servicioHistorial->consultarAcciones($desde, $hasta, $modulo);
+} catch (InvalidArgumentException $e) {
+    $errorFiltro = $e->getMessage();
+} catch (Throwable $e) {
+    ManejadorErrores::registrar('leer_historial_acciones', $e);
+    $errorLectura = true;
 }
 
 require __DIR__ . '/../includes/menu.php';
@@ -48,7 +48,7 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span>Historial</span>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -65,18 +65,18 @@ require __DIR__ . '/../includes/menu.php';
 <form class="filtros-facturas filtros-historial" method="get" action="acciones.php" aria-label="Filtrar historial">
     <div class="campo">
         <label for="desde">Desde</label>
-        <input id="desde" name="desde" type="date" value="<?= h($desde) ?>" required>
+        <input id="desde" name="desde" type="date" value="<?= Formateador::escapar($desde) ?>" required>
     </div>
     <div class="campo">
         <label for="hasta">Hasta</label>
-        <input id="hasta" name="hasta" type="date" value="<?= h($hasta) ?>" required>
+        <input id="hasta" name="hasta" type="date" value="<?= Formateador::escapar($hasta) ?>" required>
     </div>
     <div class="campo">
         <label for="modulo">Módulo</label>
         <select id="modulo" name="modulo">
             <option value="">Todos</option>
             <?php foreach ($modulos as $opcion): ?>
-                <option value="<?= h($opcion) ?>"<?= $opcion === $modulo ? ' selected' : '' ?>><?= h($opcion) ?></option>
+                <option value="<?= Formateador::escapar($opcion) ?>"<?= $opcion === $modulo ? ' selected' : '' ?>><?= Formateador::escapar($opcion) ?></option>
             <?php endforeach; ?>
         </select>
     </div>
@@ -87,7 +87,7 @@ require __DIR__ . '/../includes/menu.php';
 </form>
 
 <?php if ($errorFiltro !== ''): ?>
-    <div class="mensaje error alerta alerta-error" role="alert"><?= h($errorFiltro) ?></div>
+    <div class="mensaje error alerta alerta-error" role="alert"><?= Formateador::escapar($errorFiltro) ?></div>
 <?php elseif ($errorLectura): ?>
     <div class="mensaje error alerta alerta-error" role="alert">No se pudo leer el historial. Revisa que la tabla log_acciones exista en la base de datos; el detalle quedó en el log de errores.</div>
 <?php elseif ($acciones === []): ?>
@@ -110,10 +110,10 @@ require __DIR__ . '/../includes/menu.php';
             <tbody>
                 <?php foreach ($acciones as $registro): ?>
                     <tr>
-                        <td><span class="celda-fecha"><?= h(date('d/m/Y H:i:s', strtotime($registro['fecha']))) ?></span></td>
-                        <td><?= h($registro['modulo']) ?></td>
-                        <td><span class="insignia-accion <?= strtolower(h($registro['accion'])) ?>"><?= h($registro['accion']) ?></span></td>
-                        <td><?= h($registro['descripcion']) ?></td>
+                        <td><span class="celda-fecha"><?= Formateador::escapar(date('d/m/Y H:i:s', strtotime($registro->fecha()))) ?></span></td>
+                        <td><?= Formateador::escapar($registro->modulo()) ?></td>
+                        <td><span class="insignia-accion <?= strtolower(Formateador::escapar($registro->accion())) ?>"><?= Formateador::escapar($registro->accion()) ?></span></td>
+                        <td><?= Formateador::escapar($registro->descripcion()) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
