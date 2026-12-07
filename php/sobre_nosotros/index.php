@@ -6,6 +6,10 @@
  * Funcionamiento: muestra tarjetas de acceso al SRS, los dos manuales, el PAC, el MER, el video y la wiki.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Core\Formateador;
+
 require __DIR__ . '/../config/conexion.php';
 
 $titulo = 'Sobre nosotros';
@@ -16,7 +20,7 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span aria-current="page">Sobre nosotros</span>
         </nav>
@@ -41,7 +45,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="reportes-resumen-descripcion">Consulta las entidades, los campos y las relaciones de la base de datos de La Única.</p>
         <p class="reportes-resumen-detalle">El diagrama se muestra dentro del aplicativo y se puede abrir a tamaño completo.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/sobre_nosotros/mer.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/mer.php">
                 <span>Ver MER</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
@@ -61,7 +65,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="reportes-resumen-descripcion">Consulta el SRS completo, versión 1.6, con el alcance, los requisitos, las reglas del negocio y los criterios de aceptación.</p>
         <p class="reportes-resumen-detalle">El documento PDF se muestra integrado en la página, sin abrir una pestaña externa.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/sobre_nosotros/srs.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/srs.php">
                 <span>Consultar SRS completo</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
@@ -81,7 +85,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="reportes-resumen-descripcion">Consulta la guía de uso con las instrucciones y capturas de las principales funciones del aplicativo.</p>
         <p class="reportes-resumen-detalle">El documento PDF se muestra integrado en la página, sin abrir una pestaña externa.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/sobre_nosotros/manual_usuario.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/manual_usuario.php">
                 <span>Consultar manual</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
@@ -101,7 +105,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="reportes-resumen-descripcion">Consulta la instalación, la configuración, la base de datos y el mantenimiento del aplicativo.</p>
         <p class="reportes-resumen-detalle">El documento PDF se muestra integrado en la página, sin abrir una pestaña externa.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/sobre_nosotros/manual_tecnico.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/manual_tecnico.php">
                 <span>Consultar manual técnico</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
@@ -121,7 +125,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="reportes-resumen-descripcion">Consulta el PAC 2.0 con los casos de prueba, sus resultados, las evidencias y los criterios de aceptación.</p>
         <p class="reportes-resumen-detalle">El documento PDF se muestra integrado en la página, sin abrir una pestaña externa.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/sobre_nosotros/pac.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/pac.php">
                 <span>Consultar PAC</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
@@ -141,7 +145,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="reportes-resumen-descripcion">Reproduce la presentación audiovisual para conocer las principales funciones de la aplicación.</p>
         <p class="reportes-resumen-detalle">El video se reproduce directamente dentro del aplicativo.</p>
         <div class="modulo-acciones">
-            <a class="boton secundario" href="<?= h($baseUrl) ?>/php/sobre_nosotros/video_explicativo.php">
+            <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/video_explicativo.php">
                 <span>Ver video</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
@@ -150,7 +154,7 @@ require __DIR__ . '/../includes/menu.php';
     <article class="reportes-resumen-card">
         <div class="modulo-cabecera"><h2 class="modulo-titulo">Wiki del proyecto</h2></div>
         <p class="reportes-resumen-descripcion">Consulta las guías, la configuración y las notas técnicas. Las indicaciones de esta copia se distinguen del material histórico del proyecto original.</p>
-        <div class="modulo-acciones"><a class="boton" href="<?= h($baseUrl) ?>/wiki/">Consultar wiki</a></div>
+        <div class="modulo-acciones"><a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/wiki/">Consultar wiki</a></div>
     </article>
 </section>
 

@@ -7,6 +7,10 @@
  * sin abrir pestañas externas ni iniciar la reproducción automáticamente.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Core\Formateador;
+
 require __DIR__ . '/../config/conexion.php';
 
 $titulo = 'Video explicativo';
@@ -21,9 +25,9 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
-            <a href="<?= h($baseUrl) ?>/php/sobre_nosotros/index.php">Sobre nosotros</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/index.php">Sobre nosotros</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span aria-current="page">Video explicativo</span>
         </nav>
@@ -31,7 +35,7 @@ require __DIR__ . '/../includes/menu.php';
         <p class="encabezado-descripcion">Conoce las principales funciones de La Única mediante esta presentación audiovisual.</p>
     </div>
     <div class="encabezado-acciones">
-        <a class="boton secundario" href="<?= h($baseUrl) ?>/php/sobre_nosotros/index.php">
+        <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/index.php">
             <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
             <span>Volver a Sobre nosotros</span>
         </a>
@@ -59,10 +63,10 @@ require __DIR__ . '/../includes/menu.php';
                 controls
                 playsinline
                 preload="none"
-                poster="<?= h($baseUrl) ?>/assets/video/poster.webp"
+                poster="<?= Formateador::escapar($baseUrl) ?>/assets/video/poster.webp"
                 aria-label="Video explicativo del aplicativo La Única">
-                <source src="<?= h($videoUrl) ?>" type="video/mp4">
-                <source src="<?= h($baseUrl) ?>/assets/video/1.webm" type="video/webm">
+                <source src="<?= Formateador::escapar($videoUrl) ?>" type="video/mp4">
+                <source src="<?= Formateador::escapar($baseUrl) ?>/assets/video/1.webm" type="video/webm">
                 Tu navegador no puede reproducir este video. Comprueba que uses una versión actualizada de Chrome, Firefox, Edge o Safari.
             </video>
         </div>
