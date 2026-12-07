@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace LaUnica\Servicios;
 
-use LaUnica\Core\Entorno;
 use LaUnica\Core\Paginador;
 use LaUnica\Core\Validador;
 use LaUnica\Entidades\Cliente;
@@ -19,7 +18,6 @@ use RuntimeException;
  */
 final class ClienteServicio
 {
-    private const ENTERO_MAXIMO_DEFECTO = 2147483647;
     private const LONGITUD_MAXIMA_NOMBRE = 100;
     private const CODIGO_DUPLICADO_MYSQL = 1062;
     private const CODIGO_FK_MYSQL = 1451;
@@ -37,7 +35,7 @@ final class ClienteServicio
     public function listarPaginado(string $buscar = '', int $pagina = 1): array
     {
         $termino = trim($buscar);
-        if (self::longitud($termino) > self::LONGITUD_MAXIMA_NOMBRE) {
+        if (Validador::longitud($termino) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion('La búsqueda admite hasta 100 caracteres.', 'buscar');
         }
         if ($this->paginador === null) {
@@ -58,7 +56,7 @@ final class ClienteServicio
 
     public function crear(string $documento, string $nombre): int
     {
-        $idValido = self::validarId(trim($documento));
+        $idValido = Validador::id(trim($documento));
         if ($idValido === null) {
             throw new ExcepcionValidacion(
                 'El documento debe ser un número entero entre 1 y 2.147.483.647.',
@@ -73,7 +71,7 @@ final class ClienteServicio
                 'nombre'
             );
         }
-        if (self::longitud($nombreLimpio) > self::LONGITUD_MAXIMA_NOMBRE) {
+        if (Validador::longitud($nombreLimpio) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion('El nombre admite hasta 100 caracteres.', 'nombre');
         }
 
@@ -107,7 +105,7 @@ final class ClienteServicio
         }
 
         $nombreLimpio = trim($nuevoNombre);
-        if ($nombreLimpio === '' || self::longitud($nombreLimpio) > self::LONGITUD_MAXIMA_NOMBRE) {
+        if ($nombreLimpio === '' || Validador::longitud($nombreLimpio) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion(
                 'El nombre es obligatorio y admite hasta 100 caracteres.',
                 'nombre'
@@ -176,28 +174,5 @@ final class ClienteServicio
         );
 
         return $cliente->nombre();
-    }
-
-    private static function validarId(string $valor): ?int
-    {
-        if (method_exists(Validador::class, 'id')) {
-            return Validador::id($valor);
-        }
-
-        $maximo = class_exists(Entorno::class) ? Entorno::ENTERO_MAXIMO : self::ENTERO_MAXIMO_DEFECTO;
-        $numero = filter_var($valor, FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => 1, 'max_range' => $maximo],
-        ]);
-
-        return $numero === false ? null : (int)$numero;
-    }
-
-    private static function longitud(string $valor): int
-    {
-        if (method_exists(Validador::class, 'longitud')) {
-            return Validador::longitud($valor);
-        }
-
-        return mb_strlen($valor, 'UTF-8');
     }
 }

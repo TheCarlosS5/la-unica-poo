@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace LaUnica\Servicios;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use LaUnica\Core\ConexionBD;
 use LaUnica\Core\Entorno;
 use LaUnica\Core\Formateador;
@@ -29,10 +27,8 @@ use Throwable;
  */
 final class FacturaServicio
 {
-    private const ENTERO_MAXIMO_DEFECTO = 2147483647;
     private const LONGITUD_MAXIMA_BUSQUEDA = 100;
     private const LONGITUD_MAXIMA_MOTIVO = 160;
-    private const ZONA_HORARIA_DEFECTO = 'America/Bogota';
 
     public function __construct(
         private readonly ?ConexionBD $bd,
@@ -52,10 +48,10 @@ final class FacturaServicio
         $termino = trim($buscar);
         $fechaLimpia = trim($fecha);
 
-        if (self::longitud($termino) > self::LONGITUD_MAXIMA_BUSQUEDA) {
+        if (Validador::longitud($termino) > self::LONGITUD_MAXIMA_BUSQUEDA) {
             throw new ExcepcionValidacion('La búsqueda admite hasta 100 caracteres.', 'buscar');
         }
-        if ($fechaLimpia !== '' && !self::esFechaValida($fechaLimpia)) {
+        if ($fechaLimpia !== '' && !Validador::fecha($fechaLimpia)) {
             throw new ExcepcionValidacion(
                 'Ingresa una fecha válida en formato año-mes-día.',
                 'fecha'
@@ -115,7 +111,7 @@ final class FacturaServicio
         if ((string)($factura['estado_factura'] ?? '') !== Factura::ESTADO_PAGADO) {
             throw new ExcepcionDominio('Esta factura ya está cancelada.');
         }
-        if (!self::esFechaDeHoy((string)($factura['fecha_factura'] ?? ''))) {
+        if (!Formateador::esFechaDeHoy((string)($factura['fecha_factura'] ?? ''))) {
             throw new ExcepcionDominio('Solo se pueden cancelar facturas el mismo día de la venta.');
         }
 
@@ -130,7 +126,7 @@ final class FacturaServicio
      */
     public function registrarVenta(string $idClienteTexto, array $lineas): array
     {
-        $idClienteValido = self::validarId(trim($idClienteTexto));
+        $idClienteValido = Validador::id(trim($idClienteTexto));
         if ($idClienteValido === null) {
             throw new ExcepcionValidacion('Selecciona un cliente válido.', 'id_cliente');
         }
@@ -161,7 +157,7 @@ final class FacturaServicio
         }
 
         $motivoLimpio = trim($motivo);
-        if ($motivoLimpio === '' || self::longitud($motivoLimpio) > self::LONGITUD_MAXIMA_MOTIVO) {
+        if ($motivoLimpio === '' || Validador::longitud($motivoLimpio) > self::LONGITUD_MAXIMA_MOTIVO) {
             throw new ExcepcionValidacion(
                 'El motivo es obligatorio y admite hasta 160 caracteres.',
                 'motivo'
@@ -225,7 +221,7 @@ final class FacturaServicio
             'Facturas',
             'Crear',
             'Factura #' . $idFactura . ' para «' . $nombreCliente . '» por '
-            . self::formatearMonedaCop($totalFactura) . ' (' . count($cantidadesPorProducto) . ' productos).',
+            . Formateador::monedaCop($totalFactura) . ' (' . count($cantidadesPorProducto) . ' productos).',
             true
         );
 
@@ -246,7 +242,6 @@ final class FacturaServicio
             throw new ExcepcionValidacion('Agrega al menos un producto.', 'lineas');
         }
 
-        $maximo = self::enteroMaximo();
         $cantidadesPorProducto = [];
 
         foreach ($lineas as $linea) {
@@ -264,8 +259,8 @@ final class FacturaServicio
                 ? trim((string)$linea['cantidad'])
                 : '';
 
-            $idProducto = self::validarId($productoTexto);
-            $cantidad = self::validarEntero($cantidadTexto, 1);
+            $idProducto = Validador::id($productoTexto);
+            $cantidad = Validador::entero($cantidadTexto, 1);
 
             if ($idProducto === null || $cantidad === null) {
                 throw new ExcepcionValidacion(
@@ -275,7 +270,7 @@ final class FacturaServicio
             }
 
             $acumulada = ($cantidadesPorProducto[$idProducto] ?? 0) + $cantidad;
-            if ($acumulada > $maximo) {
+            if ($acumulada > Entorno::ENTERO_MAXIMO) {
                 throw new ExcepcionValidacion(
                     'La cantidad solicitada supera el límite permitido.',
                     'lineas'
@@ -360,7 +355,7 @@ final class FacturaServicio
             throw new ExcepcionDominio($mensajeEstado);
         }
 
-        if (!self::esFechaDeHoy((string)($filaFactura['fecha_factura'] ?? ''))) {
+        if (!Formateador::esFechaDeHoy((string)($filaFactura['fecha_factura'] ?? ''))) {
             throw new ExcepcionDominio(
                 'Solo se pueden cancelar facturas el mismo día de la venta; no se modificó el inventario.'
             );
@@ -444,90 +439,7 @@ final class FacturaServicio
         try {
             $this->bd->revertir();
         } catch (Throwable $errorRollback) {
-            self::registrarError($operacion, $errorRollback);
+            ManejadorErrores::registrar($operacion, $errorRollback);
         }
-    }
-
-    private static function enteroMaximo(): int
-    {
-        return class_exists(Entorno::class) ? Entorno::ENTERO_MAXIMO : self::ENTERO_MAXIMO_DEFECTO;
-    }
-
-    private static function validarId(string $valor): ?int
-    {
-        if (method_exists(Validador::class, 'id')) {
-            return Validador::id($valor);
-        }
-
-        return self::validarEntero($valor, 1);
-    }
-
-    private static function validarEntero(string $valor, int $minimo): ?int
-    {
-        if (method_exists(Validador::class, 'entero')) {
-            return Validador::entero($valor, $minimo);
-        }
-
-        $numero = filter_var($valor, FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => $minimo, 'max_range' => self::enteroMaximo()],
-        ]);
-
-        return $numero === false ? null : (int)$numero;
-    }
-
-    private static function longitud(string $valor): int
-    {
-        if (method_exists(Validador::class, 'longitud')) {
-            return Validador::longitud($valor);
-        }
-
-        return mb_strlen($valor, 'UTF-8');
-    }
-
-    private static function esFechaValida(string $valor): bool
-    {
-        if (method_exists(Validador::class, 'fecha')) {
-            return Validador::fecha($valor);
-        }
-
-        $fecha = DateTimeImmutable::createFromFormat('!Y-m-d', $valor);
-
-        return $fecha !== false && $fecha->format('Y-m-d') === $valor;
-    }
-
-    private static function esFechaDeHoy(string $fechaHora): bool
-    {
-        if (method_exists(Formateador::class, 'esFechaDeHoy')) {
-            return Formateador::esFechaDeHoy($fechaHora);
-        }
-
-        $zona = class_exists(Entorno::class) ? Entorno::ZONA_HORARIA : self::ZONA_HORARIA_DEFECTO;
-        $hoy = (new DateTimeImmutable('now', new DateTimeZone($zona)))->format('Y-m-d');
-
-        return substr($fechaHora, 0, 10) === $hoy;
-    }
-
-    private static function formatearMonedaCop(string|float|int $valor): string
-    {
-        if (method_exists(Formateador::class, 'monedaCop')) {
-            return Formateador::monedaCop($valor);
-        }
-
-        return '$' . number_format((float)$valor, 2, ',', '.') . ' COP';
-    }
-
-    private static function registrarError(string $operacion, Throwable $error): void
-    {
-        if (method_exists(ManejadorErrores::class, 'registrar')) {
-            ManejadorErrores::registrar($operacion, $error);
-            return;
-        }
-
-        if (function_exists('registrarErrorServidor')) {
-            registrarErrorServidor($operacion, $error);
-            return;
-        }
-
-        error_log($operacion . ': ' . $error->getMessage());
     }
 }

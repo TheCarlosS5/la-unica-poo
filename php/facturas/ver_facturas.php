@@ -10,7 +10,6 @@ declare(strict_types=1);
 
 use LaUnica\Core\ConexionBD;
 use LaUnica\Core\ConfiguracionBD;
-use LaUnica\Core\Entorno;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Paginador;
@@ -24,48 +23,18 @@ use LaUnica\Servicios\FacturaServicio;
 
 require __DIR__ . '/../config/conexion.php';
 
-$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
-    ? Formateador::escapar($valor)
-    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$moneda = static fn (mixed $valor): string => method_exists(Formateador::class, 'monedaCop')
-    ? Formateador::monedaCop($valor)
-    : '$' . number_format((float)$valor, 2, ',', '.') . ' COP';
-$leerCampo = static fn (array $origen, string $campo): string => method_exists(Validador::class, 'leerTexto')
-    ? Validador::leerTexto($origen, $campo)
-    : (isset($origen[$campo]) && is_string($origen[$campo]) ? trim($origen[$campo]) : '');
-$validarPagina = static function (string $valor): int {
-    $numero = method_exists(Validador::class, 'entero')
-        ? Validador::entero($valor, 1)
-        : filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
-    return is_int($numero) ? $numero : 1;
-};
-$formatearFecha = static function (mixed $valor): string {
-    $texto = is_string($valor) ? trim($valor) : '';
-    if ($texto === '') {
-        return 'Sin fecha registrada';
-    }
-    try {
-        return (new DateTimeImmutable($texto))->format('d/m/Y H:i');
-    } catch (Throwable) {
-        return $texto;
-    }
-};
-$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
-
 $titulo = 'Facturas';
 $seccionActiva = 'facturas';
-$terminoBusqueda = $leerCampo($_GET, 'buscar');
-$fechaBusqueda = $leerCampo($_GET, 'fecha');
-$paginaSolicitada = $validarPagina($leerCampo($_GET, 'pagina'));
+$terminoBusqueda = Validador::leerTexto($_GET, 'buscar');
+$fechaBusqueda = Validador::leerTexto($_GET, 'fecha');
+$paginaSolicitada = Validador::entero(Validador::leerTexto($_GET, 'pagina'), 1) ?? 1;
 $errorFiltro = '';
 $errorLectura = false;
 $facturas = [];
 $paginacion = null;
 
 try {
-    $conexionBd = ($bd ?? null) instanceof ConexionBD
-        ? $bd
-        : new ConexionBD(ConfiguracionBD::cargar());
+    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
     $servicioFacturas = new FacturaServicio(
         $conexionBd,
         new FacturaRepositorio($conexionBd),
@@ -79,20 +48,28 @@ try {
 } catch (ExcepcionValidacion $e) {
     $errorFiltro = $e->getMessage();
 } catch (Throwable $e) {
-    if (method_exists(ManejadorErrores::class, 'registrar')) {
-        ManejadorErrores::registrar('leer_facturas', $e);
-    } elseif (function_exists('registrarErrorServidor')) {
-        registrarErrorServidor('leer_facturas', $e);
-    }
+    ManejadorErrores::registrar('leer_facturas', $e);
     $errorLectura = true;
 }
+
+$formatearFecha = static function (mixed $valor): string {
+    $texto = is_string($valor) ? trim($valor) : '';
+    if ($texto === '') {
+        return 'Sin fecha registrada';
+    }
+    try {
+        return (new DateTimeImmutable($texto))->format('d/m/Y H:i');
+    } catch (Throwable) {
+        return $texto;
+    }
+};
 
 require __DIR__ . '/../includes/menu.php';
 ?>
 <div class="encabezado-vista acciones-superiores">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span>Facturas</span>
         </nav>
@@ -107,11 +84,11 @@ require __DIR__ . '/../includes/menu.php';
 <form class="filtros-facturas" method="get" action="ver_facturas.php" role="search" aria-label="Buscar facturas">
     <div class="campo">
         <label for="buscar-facturas">N.º de factura, documento o nombre del cliente</label>
-        <input id="buscar-facturas" name="buscar" type="search" maxlength="100" value="<?= $escapar($terminoBusqueda) ?>" placeholder="Ej. 120 o María Gómez" autocomplete="off">
+        <input id="buscar-facturas" name="buscar" type="search" maxlength="100" value="<?= Formateador::escapar($terminoBusqueda) ?>" placeholder="Ej. 120 o María Gómez" autocomplete="off">
     </div>
     <div class="campo">
         <label for="fecha-facturas">Fecha de la factura</label>
-        <input id="fecha-facturas" name="fecha" type="date" value="<?= $escapar($fechaBusqueda) ?>">
+        <input id="fecha-facturas" name="fecha" type="date" value="<?= Formateador::escapar($fechaBusqueda) ?>">
     </div>
     <div class="filtro-acciones">
         <button type="submit">Buscar</button>
@@ -122,7 +99,7 @@ require __DIR__ . '/../includes/menu.php';
 </form>
 
 <?php if ($errorFiltro !== ''): ?>
-    <div class="mensaje error alerta alerta-error" role="alert"><?= $escapar($errorFiltro) ?></div>
+    <div class="mensaje error alerta alerta-error" role="alert"><?= Formateador::escapar($errorFiltro) ?></div>
 <?php elseif ($errorLectura): ?>
     <div class="mensaje error alerta alerta-error" role="alert">No se pudieron cargar las facturas. Inténtalo de nuevo más tarde.</div>
 <?php elseif ($facturas === []): ?>
@@ -155,11 +132,11 @@ require __DIR__ . '/../includes/menu.php';
                     <?php $fechaMostrar = $formatearFecha($factura['fecha_factura'] ?? null); ?>
                     <tr role="row">
                         <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Factura</span><span class="chip-id">#<?= (int)$factura['id_factura'] ?></span></td>
-                        <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Fecha</span><span class="celda-fecha"><?= $escapar($fechaMostrar) ?></span></td>
-                        <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Cliente</span><span class="celda-destacada"><?= $escapar($factura['cliente']) ?></span></td>
-                        <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Estado</span><span class="estado-factura <?= strtolower($escapar($factura['estado_factura'])) ?>"><span aria-hidden="true"><?= $factura['estado_factura'] === 'Pagado' ? '✓' : '×' ?></span> <?= $escapar($factura['estado_factura']) ?></span></td>
+                        <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Fecha</span><span class="celda-fecha"><?= Formateador::escapar($fechaMostrar) ?></span></td>
+                        <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Cliente</span><span class="celda-destacada"><?= Formateador::escapar($factura['cliente']) ?></span></td>
+                        <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Estado</span><span class="estado-factura <?= strtolower(Formateador::escapar($factura['estado_factura'])) ?>"><span aria-hidden="true"><?= $factura['estado_factura'] === 'Pagado' ? '✓' : '×' ?></span> <?= Formateador::escapar($factura['estado_factura']) ?></span></td>
                         <td role="cell" class="texto-centro"><span class="listado-etiqueta" aria-hidden="true">Líneas</span><?= (int)$factura['cantidad_lineas'] ?></td>
-                        <td role="cell" class="texto-derecha celda-destacada"><span class="listado-etiqueta" aria-hidden="true">Total</span><?= $escapar($moneda($factura['total_factura'])) ?></td>
+                        <td role="cell" class="texto-derecha celda-destacada"><span class="listado-etiqueta" aria-hidden="true">Total</span><?= Formateador::escapar(Formateador::monedaCop($factura['total_factura'])) ?></td>
                         <td role="cell" class="listado-acciones texto-derecha"><span class="listado-etiqueta" aria-hidden="true">Acciones</span><a class="boton boton-secundario boton-factura-detalle" href="imprimir_factura.php?id=<?= (int)$factura['id_factura'] ?>">Ver / imprimir</a></td>
                     </tr>
                 <?php endforeach; ?>

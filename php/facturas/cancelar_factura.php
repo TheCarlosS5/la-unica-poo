@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 use LaUnica\Core\ConexionBD;
 use LaUnica\Core\ConfiguracionBD;
-use LaUnica\Core\Entorno;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -25,55 +24,25 @@ use LaUnica\Servicios\FacturaServicio;
 
 require __DIR__ . '/../config/conexion.php';
 
-$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
-    ? Formateador::escapar($valor)
-    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$moneda = static fn (mixed $valor): string => method_exists(Formateador::class, 'monedaCop')
-    ? Formateador::monedaCop($valor)
-    : '$' . number_format((float)$valor, 2, ',', '.') . ' COP';
-$leerCampo = static fn (array $origen, string $campo): string => method_exists(Validador::class, 'leerTexto')
-    ? Validador::leerTexto($origen, $campo)
-    : (isset($origen[$campo]) && is_string($origen[$campo]) ? trim($origen[$campo]) : '');
-$validarIdCampo = static function (mixed $valor): ?int {
-    if (method_exists(Validador::class, 'id')) {
-        return Validador::id($valor);
-    }
-    $numero = filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
-    return $numero === false ? null : (int)$numero;
-};
-$medirLongitud = static fn (string $valor): int => method_exists(Validador::class, 'longitud')
-    ? Validador::longitud($valor)
-    : mb_strlen($valor, 'UTF-8');
-$iniciarSesion = static fn (): bool => method_exists(Seguridad::class, 'iniciarSesion')
-    ? Seguridad::iniciarSesion()
-    : (function_exists('sesionDisponible') ? (bool)sesionDisponible() : session_status() === PHP_SESSION_ACTIVE);
-$validarCsrf = static fn (mixed $token): bool => method_exists(Seguridad::class, 'validarTokenCsrf')
-    ? Seguridad::validarTokenCsrf($token)
-    : (function_exists('validarTokenCsrf') ? (bool)validarTokenCsrf($token) : false);
-$obtenerCsrf = static fn (): ?string => method_exists(Seguridad::class, 'obtenerTokenCsrf')
-    ? Seguridad::obtenerTokenCsrf()
-    : (function_exists('obtenerTokenCsrf') ? obtenerTokenCsrf() : null);
-$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
-
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     header('Allow: POST');
     http_response_code(405);
     exit('Método no permitido.');
 }
 
-$idFactura = $validarIdCampo($_POST['id_factura'] ?? null);
+$idFactura = Validador::id($_POST['id_factura'] ?? null);
 if ($idFactura === null) {
     http_response_code(400);
     exit('El identificador de factura no es válido.');
 }
 
-if (!$validarCsrf($_POST['csrf_token'] ?? null)) {
+if (!Seguridad::validarTokenCsrf($_POST['csrf_token'] ?? null)) {
     http_response_code(403);
     exit('No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.');
 }
 
-$redirigirConResultado = static function (int $id, bool $exito, string $mensaje) use ($iniciarSesion): never {
-    if ($iniciarSesion()) {
+$redirigirConResultado = static function (int $id, bool $exito, string $mensaje): never {
+    if (Seguridad::iniciarSesion()) {
         $_SESSION['resultado_cancelacion_factura'] = [
             'id' => $id,
             'exito' => $exito,
@@ -85,9 +54,7 @@ $redirigirConResultado = static function (int $id, bool $exito, string $mensaje)
 };
 
 try {
-    $conexionBd = ($bd ?? null) instanceof ConexionBD
-        ? $bd
-        : new ConexionBD(ConfiguracionBD::cargar());
+    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
     $servicioFacturas = new FacturaServicio(
         $conexionBd,
         new FacturaRepositorio($conexionBd),
@@ -96,17 +63,13 @@ try {
         new AuditoriaRepositorio($conexionBd)
     );
 } catch (Throwable $e) {
-    if (method_exists(ManejadorErrores::class, 'registrar')) {
-        ManejadorErrores::registrar('cancelar_factura', $e);
-    } elseif (function_exists('registrarErrorServidor')) {
-        registrarErrorServidor('cancelar_factura', $e);
-    }
+    ManejadorErrores::registrar('cancelar_factura', $e);
     $redirigirConResultado($idFactura, false, 'No se pudo cargar la factura.');
 }
 
-$motivo = $leerCampo($_POST, 'motivo');
+$motivo = Validador::leerTexto($_POST, 'motivo');
 $esConfirmado = (($_POST['confirmar'] ?? '') === 'si');
-$errorMotivo = $esConfirmado && ($motivo === '' || $medirLongitud($motivo) > 160);
+$errorMotivo = $esConfirmado && ($motivo === '' || Validador::longitud($motivo) > 160);
 
 // Primer paso: sin confirmar=si (o con motivo inválido) se muestra la pantalla de confirmación.
 if (!$esConfirmado || $errorMotivo) {
@@ -115,11 +78,7 @@ if (!$esConfirmado || $errorMotivo) {
     } catch (ExcepcionDominio $e) {
         $redirigirConResultado($idFactura, false, $e->getMessage());
     } catch (Throwable $e) {
-        if (method_exists(ManejadorErrores::class, 'registrar')) {
-            ManejadorErrores::registrar('confirmar_cancelacion_factura', $e);
-        } elseif (function_exists('registrarErrorServidor')) {
-            registrarErrorServidor('confirmar_cancelacion_factura', $e);
-        }
+        ManejadorErrores::registrar('confirmar_cancelacion_factura', $e);
         $redirigirConResultado($idFactura, false, 'No se pudo cargar la factura.');
     }
 
@@ -134,13 +93,13 @@ if (!$esConfirmado || $errorMotivo) {
 
     $titulo = 'Cancelar factura';
     $seccionActiva = 'facturas';
-    $tokenCsrf = $obtenerCsrf();
+    $tokenCsrf = Seguridad::obtenerTokenCsrf();
     require __DIR__ . '/../includes/menu.php';
     ?>
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_facturas.php">Facturas</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -173,11 +132,11 @@ if (!$esConfirmado || $errorMotivo) {
             <dt>Factura</dt>
             <dd><span class="chip-id">#<?= (int)$idFactura ?></span></dd>
             <dt>Cliente</dt>
-            <dd><?= $escapar($factura['nombre_cliente']) ?></dd>
+            <dd><?= Formateador::escapar($factura['nombre_cliente']) ?></dd>
             <dt>Fecha</dt>
-            <dd><?= $escapar($fechaConfirmacion) ?></dd>
+            <dd><?= Formateador::escapar($fechaConfirmacion) ?></dd>
             <dt>Total</dt>
-            <dd><?= $escapar($moneda($factura['total'])) ?></dd>
+            <dd><?= Formateador::escapar(Formateador::monedaCop($factura['total'])) ?></dd>
         </dl>
 
         <div class="nota nota-informativa" style="margin: 0;">
@@ -191,13 +150,13 @@ if (!$esConfirmado || $errorMotivo) {
 
     <form method="post" action="cancelar_factura.php">
         <?php if ($tokenCsrf !== null): ?>
-            <input type="hidden" name="csrf_token" value="<?= $escapar($tokenCsrf) ?>">
+            <input type="hidden" name="csrf_token" value="<?= Formateador::escapar($tokenCsrf) ?>">
         <?php endif; ?>
         <input type="hidden" name="id_factura" value="<?= (int)$idFactura ?>">
         <input type="hidden" name="confirmar" value="si">
         <div class="campo motivo-cancelacion">
             <label for="motivo">Motivo de la cancelación</label>
-            <textarea id="motivo" name="motivo" maxlength="160" required aria-describedby="ayuda-motivo<?= $errorMotivo ? ' error-motivo' : '' ?>" <?= $errorMotivo ? 'aria-invalid="true"' : '' ?>><?= $escapar($motivo) ?></textarea>
+            <textarea id="motivo" name="motivo" maxlength="160" required aria-describedby="ayuda-motivo<?= $errorMotivo ? ' error-motivo' : '' ?>" <?= $errorMotivo ? 'aria-invalid="true"' : '' ?>><?= Formateador::escapar($motivo) ?></textarea>
             <span class="ayuda" id="ayuda-motivo">Escribe el motivo, hasta 160 caracteres. Quedará en el historial.</span>
             <?php if ($errorMotivo): ?><span class="error-campo" id="error-motivo" role="alert">El motivo es obligatorio y admite hasta 160 caracteres.</span><?php endif; ?>
         </div>
@@ -225,10 +184,6 @@ try {
 } catch (ExcepcionDominio $e) {
     $redirigirConResultado($idFactura, false, $e->getMessage());
 } catch (Throwable $e) {
-    if (method_exists(ManejadorErrores::class, 'registrar')) {
-        ManejadorErrores::registrar('cancelar_factura', $e);
-    } elseif (function_exists('registrarErrorServidor')) {
-        registrarErrorServidor('cancelar_factura', $e);
-    }
+    ManejadorErrores::registrar('cancelar_factura', $e);
     $redirigirConResultado($idFactura, false, 'No se pudo cancelar la factura. No se aplicaron cambios; inténtalo de nuevo.');
 }

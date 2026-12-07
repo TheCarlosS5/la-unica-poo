@@ -10,7 +10,6 @@ declare(strict_types=1);
 
 use LaUnica\Core\ConexionBD;
 use LaUnica\Core\ConfiguracionBD;
-use LaUnica\Core\Entorno;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -24,37 +23,17 @@ use LaUnica\Servicios\FacturaServicio;
 
 require __DIR__ . '/../config/conexion.php';
 
-$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
-    ? Formateador::escapar($valor)
-    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$moneda = static fn (mixed $valor): string => method_exists(Formateador::class, 'monedaCop')
-    ? Formateador::monedaCop($valor)
-    : '$' . number_format((float)$valor, 2, ',', '.') . ' COP';
-$validarIdCampo = static function (mixed $valor): ?int {
-    if (method_exists(Validador::class, 'id')) {
-        return Validador::id($valor);
-    }
-    $numero = filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
-    return $numero === false ? null : (int)$numero;
-};
-$iniciarSesion = static fn (): bool => method_exists(Seguridad::class, 'iniciarSesion')
-    ? Seguridad::iniciarSesion()
-    : (function_exists('sesionDisponible') ? (bool)sesionDisponible() : session_status() === PHP_SESSION_ACTIVE);
-$tokenCsrf = method_exists(Seguridad::class, 'obtenerTokenCsrf')
-    ? Seguridad::obtenerTokenCsrf()
-    : (function_exists('obtenerTokenCsrf') ? obtenerTokenCsrf() : null);
-$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
-
-$idFactura = $validarIdCampo($_GET['id'] ?? null);
+$idFactura = Validador::id($_GET['id'] ?? null);
 $factura = null;
 $detalles = [];
 $totalFactura = 0.0;
 $errorLectura = false;
 $mensajeError = '';
+$tokenCsrf = Seguridad::obtenerTokenCsrf();
 $mensajeCancelacion = '';
 $cancelacionExitosa = false;
 
-if ($iniciarSesion() && isset($_SESSION['resultado_cancelacion_factura']) && is_array($_SESSION['resultado_cancelacion_factura'])) {
+if (Seguridad::iniciarSesion() && isset($_SESSION['resultado_cancelacion_factura']) && is_array($_SESSION['resultado_cancelacion_factura'])) {
     $resultadoCancelacion = $_SESSION['resultado_cancelacion_factura'];
     unset($_SESSION['resultado_cancelacion_factura']);
     if ((int)($resultadoCancelacion['id'] ?? 0) === (int)$idFactura) {
@@ -68,9 +47,7 @@ if ($idFactura === null) {
     $mensajeError = 'El identificador de factura no es válido.';
 } else {
     try {
-        $conexionBd = ($bd ?? null) instanceof ConexionBD
-            ? $bd
-            : new ConexionBD(ConfiguracionBD::cargar());
+        $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
         $servicioFacturas = new FacturaServicio(
             $conexionBd,
             new FacturaRepositorio($conexionBd),
@@ -88,11 +65,7 @@ if ($idFactura === null) {
             $totalFactura = $factura->calcularTotal();
         }
     } catch (Throwable $e) {
-        if (method_exists(ManejadorErrores::class, 'registrar')) {
-            ManejadorErrores::registrar('consultar_factura', $e);
-        } elseif (function_exists('registrarErrorServidor')) {
-            registrarErrorServidor('consultar_factura', $e);
-        }
+        ManejadorErrores::registrar('consultar_factura', $e);
         $errorLectura = true;
         $mensajeError = 'No se pudo cargar el comprobante. Inténtalo de nuevo más tarde.';
         $factura = null;
@@ -108,7 +81,7 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista acciones-superiores solo-pantalla">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_facturas.php">Facturas</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -124,7 +97,7 @@ require __DIR__ . '/../includes/menu.php';
                 <button class="boton secundario" type="button" disabled title="Las facturas solo se pueden cancelar el mismo día de la venta.">Solo se cancela el día de la venta</button>
             <?php elseif ($factura->estaPagada() && $tokenCsrf !== null): ?>
                 <form class="form-cancelar-factura" method="post" action="cancelar_factura.php">
-                    <input type="hidden" name="csrf_token" value="<?= $escapar($tokenCsrf) ?>">
+                    <input type="hidden" name="csrf_token" value="<?= Formateador::escapar($tokenCsrf) ?>">
                     <input type="hidden" name="id_factura" value="<?= (int)$factura->id() ?>">
                     <button class="boton-peligro" type="submit">Cancelar factura</button>
                 </form>
@@ -141,11 +114,11 @@ require __DIR__ . '/../includes/menu.php';
 </div>
 
 <?php if ($mensajeCancelacion !== ''): ?>
-    <div class="mensaje <?= $cancelacionExitosa ? '' : 'error ' ?>alerta <?= $cancelacionExitosa ? '' : 'alerta-error' ?>" role="<?= $cancelacionExitosa ? 'status' : 'alert' ?>"><?= $escapar($mensajeCancelacion) ?></div>
+    <div class="mensaje <?= $cancelacionExitosa ? '' : 'error ' ?>alerta <?= $cancelacionExitosa ? '' : 'alerta-error' ?>" role="<?= $cancelacionExitosa ? 'status' : 'alert' ?>"><?= Formateador::escapar($mensajeCancelacion) ?></div>
 <?php endif; ?>
 
 <?php if ($mensajeError !== ''): ?>
-    <div class="mensaje error alerta alerta-error" role="alert"><?= $escapar($mensajeError) ?></div>
+    <div class="mensaje error alerta alerta-error" role="alert"><?= Formateador::escapar($mensajeError) ?></div>
     <?php if ($factura === null): ?><p class="solo-pantalla"><a class="boton secundario" href="ver_facturas.php">Volver a facturas</a></p><?php endif; ?>
 <?php endif; ?>
 
@@ -176,10 +149,10 @@ require __DIR__ . '/../includes/menu.php';
         </header>
 
         <dl class="comprobante-datos">
-            <div><dt>Cliente</dt><dd><?= $escapar($factura->nombreCliente()) ?></dd></div>
+            <div><dt>Cliente</dt><dd><?= Formateador::escapar($factura->nombreCliente()) ?></dd></div>
             <div><dt>Documento del cliente</dt><dd><?= $factura->idCliente() ?></dd></div>
-            <div><dt>Fecha</dt><dd><?= $escapar($fechaFactura) ?><?= $hayFechaFactura ? ' (Bogotá)' : '' ?></dd></div>
-            <div><dt>Estado</dt><dd><span class="estado-factura <?= strtolower($escapar($factura->estado())) ?>"><span aria-hidden="true"><?= $factura->estaPagada() ? '✓' : '×' ?></span> <?= $escapar($factura->estado()) ?></span></dd></div>
+            <div><dt>Fecha</dt><dd><?= Formateador::escapar($fechaFactura) ?><?= $hayFechaFactura ? ' (Bogotá)' : '' ?></dd></div>
+            <div><dt>Estado</dt><dd><span class="estado-factura <?= strtolower(Formateador::escapar($factura->estado())) ?>"><span aria-hidden="true"><?= $factura->estaPagada() ? '✓' : '×' ?></span> <?= Formateador::escapar($factura->estado()) ?></span></dd></div>
         </dl>
 
         <?php if ($detalles === []): ?>
@@ -199,18 +172,18 @@ require __DIR__ . '/../includes/menu.php';
                     <tbody>
                         <?php foreach ($detalles as $detalle): ?>
                             <tr>
-                                <td><span class="celda-destacada"><?= $escapar($detalle->nombreProducto()) ?></span></td>
-                                <td><?= $escapar($detalle->unidadMedida()) ?></td>
+                                <td><span class="celda-destacada"><?= Formateador::escapar($detalle->nombreProducto()) ?></span></td>
+                                <td><?= Formateador::escapar($detalle->unidadMedida()) ?></td>
                                 <td class="texto-centro"><?= $detalle->cantidad() ?></td>
-                                <td class="texto-derecha"><?= $escapar($moneda($detalle->precioUnitario())) ?></td>
-                                <td class="texto-derecha"><?= $escapar($moneda($detalle->calcularSubtotal())) ?></td>
+                                <td class="texto-derecha"><?= Formateador::escapar(Formateador::monedaCop($detalle->precioUnitario())) ?></td>
+                                <td class="texto-derecha"><?= Formateador::escapar(Formateador::monedaCop($detalle->calcularSubtotal())) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
                     <tfoot>
                         <tr>
                             <th colspan="4" scope="row" class="texto-derecha">Total</th>
-                            <th class="texto-derecha"><?= $escapar($moneda($totalFactura)) ?></th>
+                            <th class="texto-derecha"><?= Formateador::escapar(Formateador::monedaCop($totalFactura)) ?></th>
                         </tr>
                     </tfoot>
                 </table>
