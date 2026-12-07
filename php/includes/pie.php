@@ -1,3 +1,7 @@
+<?php
+use LaUnica\Core\Entorno;
+use LaUnica\Core\Formateador;
+?>
 <!--
 /**
  * Archivo: pie.php
@@ -63,6 +67,6 @@
     });
 })();
 </script>
-<script src="<?= h($baseUrl) ?>/assets/js/formularios.js" defer></script>
+<script src="<?= Formateador::escapar($baseUrl ?? Entorno::baseUrl()) ?>/assets/js/formularios.js" defer></script>
 </body>
 </html>

@@ -10,7 +10,14 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/php/config/entorno.php';
-require_once __DIR__ . '/php/config/seguridad.php';
-header('Location: ' . (terminosAceptados() ? 'main.php' : 'terminos.php'), true, 303);
+use LaUnica\Core\Entorno;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Seguridad;
+
+require_once __DIR__ . '/src/autoload.php';
+Entorno::inicializar();
+ManejadorErrores::registrarHandlersGlobales();
+Seguridad::enviarEncabezadosHttp();
+
+header('Location: ' . (Seguridad::terminosAceptados() ? 'main.php' : 'terminos.php'), true, 303);
 exit;

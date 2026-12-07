@@ -2,11 +2,16 @@
 /**
  * Archivo: errores.php
  * Módulo: Historial — log de errores.
- * Propósito: consultar los errores técnicos que registró registrarErrorServidor() en logs/errores.log.
- * Funcionamiento: lee el archivo (una línea JSON por error), filtra por rango de fechas (por defecto,
- * hoy) y muestra primero los más recientes. No se conecta a MySQL, para que se pueda consultar
- * incluso cuando la base de datos está caída. Solo consulta; no borra.
+ * Propósito: consultar los errores técnicos que registró ManejadorErrores en logs/errores.log.
+ * Funcionamiento: delega en HistorialServicio (sin conexión a MySQL) para filtrar por fechas y
+ * mostrar primero los más recientes. Solo consulta; no borra.
  */
+
+declare(strict_types=1);
+
+use LaUnica\Core\Formateador;
+use LaUnica\Core\Validador;
+use LaUnica\Servicios\HistorialServicio;
 
 define('SIN_BASE_DE_DATOS', true);
 require __DIR__ . '/../config/conexion.php';
@@ -14,27 +19,18 @@ require __DIR__ . '/../config/conexion.php';
 $titulo = 'Log de errores';
 $seccionActiva = 'historial';
 $hoy = date('Y-m-d');
-$desde = trim((string)($_GET['desde'] ?? $hoy));
-$hasta = trim((string)($_GET['hasta'] ?? $hoy));
+$desde = Validador::leerTexto($_GET, 'desde');
+$desde = $desde !== '' ? $desde : $hoy;
+$hasta = Validador::leerTexto($_GET, 'hasta');
+$hasta = $hasta !== '' ? $hasta : $hoy;
 $errorFiltro = '';
 $errores = [];
 
-if (!validarFecha($desde) || !validarFecha($hasta)) {
-    $errorFiltro = 'Ingresa fechas válidas.';
-} elseif ($desde > $hasta) {
-    $errorFiltro = 'La fecha "desde" no puede ser posterior a la fecha "hasta".';
-} elseif (is_file(RUTA_LOG_ERRORES)) {
-    foreach (file(RUTA_LOG_ERRORES, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $linea) {
-        $registro = json_decode($linea, true);
-        if (!is_array($registro) || !isset($registro['fecha'])) {
-            continue; // Línea dañada o con otro formato.
-        }
-        $dia = substr($registro['fecha'], 0, 10);
-        if ($dia >= $desde && $dia <= $hasta) {
-            $errores[] = $registro;
-        }
-    }
-    $errores = array_reverse($errores); // Más recientes primero.
+try {
+    $servicioHistorial = new HistorialServicio();
+    $errores = $servicioHistorial->consultarErroresArchivo($desde, $hasta);
+} catch (InvalidArgumentException $e) {
+    $errorFiltro = $e->getMessage();
 }
 
 require __DIR__ . '/../includes/menu.php';
@@ -42,7 +38,7 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span>Historial</span>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -59,11 +55,11 @@ require __DIR__ . '/../includes/menu.php';
 <form class="filtros-facturas" method="get" action="errores.php" aria-label="Filtrar errores">
     <div class="campo">
         <label for="desde">Desde</label>
-        <input id="desde" name="desde" type="date" value="<?= h($desde) ?>" required>
+        <input id="desde" name="desde" type="date" value="<?= Formateador::escapar($desde) ?>" required>
     </div>
     <div class="campo">
         <label for="hasta">Hasta</label>
-        <input id="hasta" name="hasta" type="date" value="<?= h($hasta) ?>" required>
+        <input id="hasta" name="hasta" type="date" value="<?= Formateador::escapar($hasta) ?>" required>
     </div>
     <div class="filtro-acciones">
         <button type="submit">Consultar</button>
@@ -72,7 +68,7 @@ require __DIR__ . '/../includes/menu.php';
 </form>
 
 <?php if ($errorFiltro !== ''): ?>
-    <div class="mensaje error alerta alerta-error" role="alert"><?= h($errorFiltro) ?></div>
+    <div class="mensaje error alerta alerta-error" role="alert"><?= Formateador::escapar($errorFiltro) ?></div>
 <?php elseif ($errores === []): ?>
     <div class="sin-datos estado-vacio" role="status">
         <h2 class="estado-vacio-titulo">No hay errores registrados en este período</h2>
@@ -94,11 +90,11 @@ require __DIR__ . '/../includes/menu.php';
             <tbody>
                 <?php foreach ($errores as $registro): ?>
                     <tr>
-                        <td><span class="celda-fecha"><?= h(date('d/m/Y H:i:s', strtotime($registro['fecha']))) ?></span></td>
-                        <td><?= h($registro['operacion'] ?? '') ?></td>
-                        <td><?= h($registro['mensaje'] ?? '') ?></td>
-                        <td><?= h(($registro['tipo'] ?? '') . ' (' . ($registro['codigo'] ?? '') . ')') ?></td>
-                        <td><span class="celda-fecha"><?= h($registro['ubicacion'] ?? '') ?><br><?= h($registro['pagina'] ?? '') ?></span></td>
+                        <td><span class="celda-fecha"><?= Formateador::escapar(date('d/m/Y H:i:s', strtotime((string)$registro['fecha']))) ?></span></td>
+                        <td><?= Formateador::escapar($registro['operacion'] ?? '') ?></td>
+                        <td><?= Formateador::escapar($registro['mensaje'] ?? '') ?></td>
+                        <td><?= Formateador::escapar(($registro['tipo'] ?? '') . ' (' . ($registro['codigo'] ?? '') . ')') ?></td>
+                        <td><span class="celda-fecha"><?= Formateador::escapar($registro['ubicacion'] ?? '') ?><br><?= Formateador::escapar($registro['pagina'] ?? '') ?></span></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>

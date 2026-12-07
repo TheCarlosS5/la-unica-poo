@@ -2,116 +2,128 @@
 /**
  * Archivo: editar_producto.php
  * Módulo: Productos — edición.
- * Propósito: cargar y actualizar los datos vigentes de un producto.
- * Funcionamiento: valida el ID de GET, carga el producto y procesa el POST con CSRF y validación
- * de nombre, unidad, existencias y precio antes de ejecutar UPDATE.
- * Puntos clave: stock representa la nueva cantidad total. Todos los campos se pueden cambiar aunque el
- * producto tenga facturas: cada factura guarda su propia copia del nombre, la unidad y el precio.
+ * Propósito: cargar y actualizar los datos vigentes de un producto delegando en ProductoServicio.
+ * Puntos clave: las facturas emitidas conservan su propia copia histórica de nombre, unidad y precio.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Core\ConexionBD;
+use LaUnica\Core\ConfiguracionBD;
+use LaUnica\Core\Entorno;
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Seguridad;
+use LaUnica\Core\Validador;
+use LaUnica\Excepciones\ExcepcionDominio;
+use LaUnica\Excepciones\ExcepcionValidacion;
+use LaUnica\Repositorios\AuditoriaRepositorio;
+use LaUnica\Repositorios\ProductoRepositorio;
+use LaUnica\Servicios\ProductoServicio;
+
 require __DIR__ . '/../config/conexion.php';
+
+$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
+    ? Formateador::escapar($valor)
+    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$leerCampo = static fn (array $origen, string $campo): string => method_exists(Validador::class, 'leerTexto')
+    ? Validador::leerTexto($origen, $campo)
+    : (isset($origen[$campo]) && is_string($origen[$campo]) ? trim($origen[$campo]) : '');
+$validarIdCampo = static function (mixed $valor): ?int {
+    if (method_exists(Validador::class, 'id')) {
+        return Validador::id($valor);
+    }
+    $numero = filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+    return $numero === false ? null : (int)$numero;
+};
+$tokenCsrf = method_exists(Seguridad::class, 'obtenerTokenCsrf')
+    ? Seguridad::obtenerTokenCsrf()
+    : (function_exists('obtenerTokenCsrf') ? obtenerTokenCsrf() : null);
+$validarCsrf = static fn (mixed $token): bool => method_exists(Seguridad::class, 'validarTokenCsrf')
+    ? Seguridad::validarTokenCsrf($token)
+    : (function_exists('validarTokenCsrf') ? (bool)validarTokenCsrf($token) : false);
+$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
 
 $titulo = 'Editar producto';
 $seccionActiva = 'productos';
 $mensajeExito = '';
 $mensajeError = '';
 $campoError = '';
-$tokenCsrf = obtenerTokenCsrf();
 
-$idProducto = validarId($_GET['id'] ?? '');
-
+$idProducto = $validarIdCampo($_GET['id'] ?? '');
 if ($idProducto === null) {
     http_response_code(400);
     exit('ID de producto no válido.');
 }
 
 try {
-    $sentencia = $conexion->prepare('SELECT nombre, unidad_medida, stock, precio_unitario FROM productos WHERE id_producto = ?');
-    $sentencia->bind_param('i', $idProducto);
-    $sentencia->execute();
-    $sentencia->bind_result($nombreProducto, $unidadMedida, $stockActual, $precioUnitario);
-    $existe = $sentencia->fetch();
-    $sentencia->close();
+    $conexionBd = ($bd ?? null) instanceof ConexionBD
+        ? $bd
+        : new ConexionBD(ConfiguracionBD::cargar());
+    $servicioProductos = new ProductoServicio(
+        new ProductoRepositorio($conexionBd),
+        new AuditoriaRepositorio($conexionBd)
+    );
+    $producto = $servicioProductos->obtener($idProducto);
 } catch (Throwable $e) {
-    registrarErrorServidor('leer_producto_editar', $e);
+    if (method_exists(ManejadorErrores::class, 'registrar')) {
+        ManejadorErrores::registrar('leer_producto_editar', $e);
+    } elseif (function_exists('registrarErrorServidor')) {
+        registrarErrorServidor('leer_producto_editar', $e);
+    }
     http_response_code(500);
     exit('No se pudo cargar la información del producto. Inténtalo de nuevo más tarde.');
 }
 
-if (!$existe) {
+if ($producto === null) {
     http_response_code(404);
     exit('No se encontró el producto.');
 }
 
-$nombreFormulario = $nombreProducto;
-$unidadFormulario = $unidadMedida;
-$stockFormulario = $stockActual;
-$precioFormulario = $precioUnitario;
+$nombreFormulario = $producto->nombre();
+$unidadFormulario = $producto->unidadMedida();
+$stockFormulario = (string)$producto->stock();
+$precioFormulario = $producto->precioUnitario();
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nombreNuevo = leerTexto($_POST, 'nombre');
-    $unidadNueva = leerTexto($_POST, 'unidad_medida');
-    $stockTexto = leerTexto($_POST, 'stock');
-    $precioNuevo = leerTexto($_POST, 'precio_unitario');
-    $stockNuevo = validarEntero($stockTexto, 0);
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    $nombreNuevo = $leerCampo($_POST, 'nombre');
+    $unidadNueva = $leerCampo($_POST, 'unidad_medida');
+    $stockTexto = $leerCampo($_POST, 'stock');
+    $precioNuevo = $leerCampo($_POST, 'precio_unitario');
 
-    // Si hay un error, el formulario muestra lo que se escribió.
     $nombreFormulario = $nombreNuevo;
     $unidadFormulario = $unidadNueva;
     $stockFormulario = $stockTexto;
     $precioFormulario = $precioNuevo;
 
-    if (!validarTokenCsrf($_POST['csrf_token'] ?? null)) {
+    if (!$validarCsrf($_POST['csrf_token'] ?? null)) {
         http_response_code(403);
         $mensajeError = 'No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.';
-    } elseif ($nombreNuevo === '' || longitudTexto($nombreNuevo) > 100) {
-        $mensajeError = 'El nombre es obligatorio y admite hasta 100 caracteres.';
-        $campoError = 'nombre';
-    } elseif ($unidadNueva === '' || longitudTexto($unidadNueva) > 20) {
-        $mensajeError = 'La unidad es obligatoria y admite hasta 20 caracteres.';
-        $campoError = 'unidad_medida';
-    } elseif ($stockNuevo === null) {
-        $mensajeError = 'Las existencias deben ser un entero no negativo.';
-        $campoError = 'stock';
-    } elseif (!preg_match('/^\d{1,8}(?:\.\d{1,2})?$/', $precioNuevo)) {
-        $mensajeError = 'El precio debe ser no negativo y tener máximo dos decimales.';
-        $campoError = 'precio_unitario';
     } else {
         try {
-            $actualizar = $conexion->prepare('UPDATE productos SET nombre = ?, unidad_medida = ?, stock = ?, precio_unitario = ? WHERE id_producto = ?');
-            $actualizar->bind_param('ssisi', $nombreNuevo, $unidadNueva, $stockNuevo, $precioNuevo, $idProducto);
-
-            if ($actualizar->execute()) {
-                $cambios = [];
-                if ($nombreNuevo !== $nombreProducto) {
-                    $cambios[] = 'nombre «' . $nombreProducto . '» → «' . $nombreNuevo . '»';
-                }
-                if ($unidadNueva !== $unidadMedida) {
-                    $cambios[] = 'unidad ' . $unidadMedida . ' → ' . $unidadNueva;
-                }
-                if ((int)$stockNuevo !== (int)$stockActual) {
-                    $cambios[] = 'stock ' . $stockActual . ' → ' . $stockNuevo;
-                }
-                if ((float)$precioNuevo !== (float)$precioUnitario) {
-                    $cambios[] = 'precio ' . formatearMonedaCop($precioUnitario) . ' → ' . formatearMonedaCop($precioNuevo);
-                }
-                registrarAccion($conexion, 'Productos', 'Editar', 'Producto #' . $idProducto . ': '
-                    . ($cambios === [] ? 'guardado sin cambios' : implode('; ', $cambios)) . '.');
-                $nombreProducto = $nombreNuevo;
-                $unidadMedida = $unidadNueva;
-                $stockActual = $stockNuevo;
-                $precioUnitario = $precioNuevo;
-                $nombreFormulario = $nombreNuevo;
-                $unidadFormulario = $unidadNueva;
-                $stockFormulario = $stockNuevo;
-                $precioFormulario = $precioNuevo;
-                $mensajeExito = 'Producto actualizado correctamente.';
-            } else {
-                $mensajeError = 'No se pudo actualizar el producto.';
-            }
-            $actualizar->close();
+            $producto = $servicioProductos->actualizar(
+                $idProducto,
+                $nombreNuevo,
+                $unidadNueva,
+                $stockTexto,
+                $precioNuevo
+            );
+            $nombreFormulario = $producto->nombre();
+            $unidadFormulario = $producto->unidadMedida();
+            $stockFormulario = (string)$producto->stock();
+            $precioFormulario = $producto->precioUnitario();
+            $mensajeExito = 'Producto actualizado correctamente.';
+        } catch (ExcepcionValidacion $e) {
+            $mensajeError = $e->getMessage();
+            $campoError = $e->campo();
+        } catch (ExcepcionDominio $e) {
+            $mensajeError = $e->getMessage();
         } catch (Throwable $e) {
-            registrarErrorServidor('editar_producto', $e);
+            if (method_exists(ManejadorErrores::class, 'registrar')) {
+                ManejadorErrores::registrar('editar_producto', $e);
+            } elseif (function_exists('registrarErrorServidor')) {
+                registrarErrorServidor('editar_producto', $e);
+            }
             $mensajeError = 'No se pudo actualizar el producto.';
         }
     }
@@ -122,11 +134,11 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_productos.php">Productos</a>
             <span class="miga-separador" aria-hidden="true">/</span>
-            <span>Editar producto #<?= h($idProducto) ?></span>
+            <span>Editar producto #<?= $escapar($idProducto) ?></span>
         </nav>
         <h1 class="encabezado-titulo">Editar producto</h1>
         <p class="encabezado-descripcion">Modifica el catálogo de productos, existencias disponibles y precio unitario.</p>
@@ -137,7 +149,7 @@ require __DIR__ . '/../includes/menu.php';
     <div class="formulario tarjeta-formulario">
         <div class="tarjeta-id-fijo">
             <span class="etiqueta">Identificador fijo</span>
-            <span class="valor">#<?= h($idProducto) ?></span>
+            <span class="valor">#<?= $escapar($idProducto) ?></span>
         </div>
 
         <?php if ($mensajeExito !== ''): ?>
@@ -146,7 +158,7 @@ require __DIR__ . '/../includes/menu.php';
                     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                     <polyline points="22 4 12 14.01 9 11.01" />
                 </svg>
-                <div class="alerta-contenido"><?= h($mensajeExito) ?></div>
+                <div class="alerta-contenido"><?= $escapar($mensajeExito) ?></div>
             </div>
         <?php endif; ?>
 
@@ -157,13 +169,13 @@ require __DIR__ . '/../includes/menu.php';
                     <line x1="12" y1="8" x2="12" y2="12" />
                     <line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
-                <div class="alerta-contenido"><?= h($mensajeError) ?></div>
+                <div class="alerta-contenido"><?= $escapar($mensajeError) ?></div>
             </div>
         <?php endif; ?>
 
         <form method="post">
             <?php if ($tokenCsrf !== null): ?>
-                <input type="hidden" name="csrf_token" value="<?= h($tokenCsrf) ?>">
+                <input type="hidden" name="csrf_token" value="<?= $escapar($tokenCsrf) ?>">
             <?php endif; ?>
             <div class="formulario-grid">
                 <div class="campo col-completa">
@@ -171,8 +183,8 @@ require __DIR__ . '/../includes/menu.php';
                         <span>Nombre del producto</span>
                         <span class="ayuda" style="margin:0;">Hasta 100 caracteres</span>
                     </label>
-                    <input id="nombre" name="nombre" type="text" maxlength="100" value="<?= h($nombreFormulario) ?>" required <?= $campoError === 'nombre' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'nombre' ? 'error-nombre' : '' ?>">
-                <?php if ($campoError === 'nombre'): ?><span id="error-nombre" class="error-campo"><?= h($mensajeError) ?></span><?php endif; ?>
+                    <input id="nombre" name="nombre" type="text" maxlength="100" value="<?= $escapar($nombreFormulario) ?>" required <?= $campoError === 'nombre' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'nombre' ? 'error-nombre' : '' ?>">
+                <?php if ($campoError === 'nombre'): ?><span id="error-nombre" class="error-campo"><?= $escapar($mensajeError) ?></span><?php endif; ?>
                 </div>
 
                 <div class="campo">
@@ -180,8 +192,8 @@ require __DIR__ . '/../includes/menu.php';
                         <span>Unidad de medida</span>
                         <span class="ayuda" style="margin:0;">Hasta 20 car.</span>
                     </label>
-                    <input id="unidad_medida" name="unidad_medida" type="text" maxlength="20" value="<?= h($unidadFormulario) ?>" required <?= $campoError === 'unidad_medida' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'unidad_medida' ? 'error-unidad_medida' : '' ?>">
-                <?php if ($campoError === 'unidad_medida'): ?><span id="error-unidad_medida" class="error-campo"><?= h($mensajeError) ?></span><?php endif; ?>
+                    <input id="unidad_medida" name="unidad_medida" type="text" maxlength="20" value="<?= $escapar($unidadFormulario) ?>" required <?= $campoError === 'unidad_medida' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'unidad_medida' ? 'error-unidad_medida' : '' ?>">
+                <?php if ($campoError === 'unidad_medida'): ?><span id="error-unidad_medida" class="error-campo"><?= $escapar($mensajeError) ?></span><?php endif; ?>
                     <span class="ayuda texto-ayuda">Las facturas anteriores conservan la unidad con la que se vendieron.</span>
                 </div>
 
@@ -190,8 +202,8 @@ require __DIR__ . '/../includes/menu.php';
                         <span>Existencias disponibles</span>
                         <span class="ayuda" style="margin:0;">Entero ≥ 0</span>
                     </label>
-                    <input id="stock" name="stock" type="number" min="0" max="2147483647" step="1" value="<?= h($stockFormulario) ?>" required <?= $campoError === 'stock' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'stock' ? 'error-stock' : '' ?>">
-                <?php if ($campoError === 'stock'): ?><span id="error-stock" class="error-campo"><?= h($mensajeError) ?></span><?php endif; ?>
+                    <input id="stock" name="stock" type="number" min="0" max="2147483647" step="1" value="<?= $escapar($stockFormulario) ?>" required <?= $campoError === 'stock' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'stock' ? 'error-stock' : '' ?>">
+                <?php if ($campoError === 'stock'): ?><span id="error-stock" class="error-campo"><?= $escapar($mensajeError) ?></span><?php endif; ?>
                     <span class="ayuda texto-ayuda">Unidades en inventario.</span>
                 </div>
 
@@ -200,8 +212,8 @@ require __DIR__ . '/../includes/menu.php';
                         <span>Precio unitario ($)</span>
                         <span class="ayuda" style="margin:0;">Hasta 2 decimales</span>
                     </label>
-                    <input id="precio_unitario" name="precio_unitario" type="number" min="0" max="99999999.99" step="0.01" value="<?= h($precioFormulario) ?>" required <?= $campoError === 'precio_unitario' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'precio_unitario' ? 'error-precio_unitario' : '' ?>">
-                <?php if ($campoError === 'precio_unitario'): ?><span id="error-precio_unitario" class="error-campo"><?= h($mensajeError) ?></span><?php endif; ?>
+                    <input id="precio_unitario" name="precio_unitario" type="number" min="0" max="99999999.99" step="0.01" value="<?= $escapar($precioFormulario) ?>" required <?= $campoError === 'precio_unitario' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'precio_unitario' ? 'error-precio_unitario' : '' ?>">
+                <?php if ($campoError === 'precio_unitario'): ?><span id="error-precio_unitario" class="error-campo"><?= $escapar($mensajeError) ?></span><?php endif; ?>
                     <span class="ayuda texto-ayuda">Valor unitario de venta.</span>
                 </div>
             </div>

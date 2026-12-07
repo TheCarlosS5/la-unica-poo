@@ -4,8 +4,9 @@
  * Módulo: Reportes — resumen del día.
  * Propósito: mostrar de un vistazo las ventas de hoy, los productos vendidos hoy y las existencias
  * agotadas o bajas, con acceso a cada uno de los tres reportes.
- * Funcionamiento: llama a los procedimientos de reportes con la fecha de hoy.
  */
+
+declare(strict_types=1);
 
 require __DIR__ . '/../config/conexion.php';
 require_once __DIR__ . '/datos_reportes.php';
@@ -14,35 +15,17 @@ $titulo = 'Reportes';
 $seccionActiva = 'reportes';
 $hoy = date('Y-m-d');
 $errorLectura = false;
+$resumen = [];
+$catalogoReportes = [];
 
 try {
-    $facturasHoy = llamarProcedimiento($conexion, 'CALL reporte_ventas_por_fecha(?, ?)', 'ss', [$hoy, $hoy]);
-    $productosHoy = llamarProcedimiento($conexion, 'CALL reporte_unidades_vendidas(?, ?)', 'ss', [$hoy, $hoy]);
-    $existencias = llamarProcedimiento($conexion, 'CALL reporte_existencias()');
+    $servicioReportes = crearServicioReportes($bd ?? null);
+    $resumen = $servicioReportes->obtenerResumenDelDia($hoy);
+    $catalogoReportes = $servicioReportes->catalogo();
 } catch (Throwable $e) {
-    registrarErrorServidor('resumen_reportes', $e);
+    registrarErrorReporte('resumen_reportes', $e);
     $errorLectura = true;
-}
-
-if (!$errorLectura) {
-    $ventasHoy = 0;
-    $totalHoy = 0.0;
-    foreach ($facturasHoy as $factura) {
-        if ($factura['estado_factura'] === 'Pagado') {
-            $ventasHoy++;
-            $totalHoy += (float)$factura['total_factura'];
-        }
-    }
-    $unidadesHoy = array_sum(array_column($productosHoy, 'unidades_vendidas'));
-    $agotados = 0;
-    $bajos = 0;
-    foreach ($existencias as $producto) {
-        if ((int)$producto['stock'] === 0) {
-            $agotados++;
-        } elseif ((int)$producto['stock'] <= STOCK_BAJO) {
-            $bajos++;
-        }
-    }
+    $catalogoReportes = catalogoReportes();
 }
 
 require __DIR__ . '/../includes/menu.php';
@@ -51,12 +34,12 @@ require __DIR__ . '/acciones_impresion.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= escaparReporte($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <span>Reportes</span>
         </nav>
         <h1 class="encabezado-titulo">Reportes</h1>
-        <p class="encabezado-descripcion">Resumen de hoy, <?= h(date('d/m/Y')) ?>. Abre cada reporte para ver el detalle o consultar otras fechas.</p>
+        <p class="encabezado-descripcion">Resumen de hoy, <?= escaparReporte(date('d/m/Y')) ?>. Abre cada reporte para ver el detalle o consultar otras fechas.</p>
     </div>
 </div>
 
@@ -66,22 +49,22 @@ require __DIR__ . '/acciones_impresion.php';
     <section class="tarjetas reportes-resumen-grid" aria-label="Resumen de hoy">
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Ventas de hoy</h2>
-            <p class="reportes-resumen-valor"><?= h(formatearMonedaCop($totalHoy)) ?></p>
-            <p class="reportes-resumen-detalle"><?= $ventasHoy ?> <?= $ventasHoy === 1 ? 'factura pagada' : 'facturas pagadas' ?>.</p>
+            <p class="reportes-resumen-valor"><?= escaparReporte(monedaReporte($resumen['total_hoy'])) ?></p>
+            <p class="reportes-resumen-detalle"><?= (int)$resumen['ventas_hoy'] ?> <?= $resumen['ventas_hoy'] === 1 ? 'factura pagada' : 'facturas pagadas' ?>.</p>
             <p>Para caja. Permite cerrar el día y comparar cuánto se vendió en otros períodos.</p>
             <div class="modulo-acciones"><a class="boton" href="ventas.php">Ventas</a></div>
         </article>
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Unidades vendidas hoy</h2>
-            <p class="reportes-resumen-valor"><?= number_format($unidadesHoy, 0, ',', '.') ?></p>
-            <p class="reportes-resumen-detalle">De <?= count($productosHoy) ?> <?= count($productosHoy) === 1 ? 'producto' : 'productos distintos' ?>.</p>
+            <p class="reportes-resumen-valor"><?= number_format((int)$resumen['unidades_hoy'], 0, ',', '.') ?></p>
+            <p class="reportes-resumen-detalle">De <?= (int)$resumen['productos_hoy'] ?> <?= $resumen['productos_hoy'] === 1 ? 'producto' : 'productos distintos' ?>.</p>
             <p>Para inventario. Ayuda a identificar qué productos tienen más demanda.</p>
             <div class="modulo-acciones"><a class="boton" href="unidades_vendidas_por_producto.php">Unidades vendidas</a></div>
         </article>
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Existencias</h2>
-            <p class="reportes-resumen-valor"><?= $agotados ?> agotados · <?= $bajos ?> bajos</p>
-            <p class="reportes-resumen-detalle">«Bajo» = <?= STOCK_BAJO ?> unidades o menos.</p>
+            <p class="reportes-resumen-valor"><?= (int)$resumen['agotados'] ?> agotados · <?= (int)$resumen['bajos'] ?> bajos</p>
+            <p class="reportes-resumen-detalle">«Bajo» = <?= (int)$resumen['stock_bajo'] ?> unidades o menos.</p>
             <p>Para inventario. Ayuda a decidir qué productos reponer primero.</p>
             <div class="modulo-acciones"><a class="boton" href="existencias_productos.php">Existencias</a></div>
         </article>
@@ -91,12 +74,12 @@ require __DIR__ . '/acciones_impresion.php';
     <h2 id="reportes-adicionales" class="modulo-titulo">Clientes y detalle de ventas</h2>
     <p>Consulta el historial completo. Estos reportes no se limitan a las ventas de hoy.</p>
     <div class="tarjetas reportes-resumen-grid">
-        <?php foreach (catalogoReportes() as $clave => $reporte): ?>
+        <?php foreach ($catalogoReportes as $clave => $reporte): ?>
             <?php if (!in_array($clave, ['clientes', 'detalle_facturas'], true)) { continue; } ?>
             <article class="reportes-resumen-card">
-                <h3 class="modulo-titulo"><?= h($reporte['titulo']) ?></h3>
-                <p class="reportes-resumen-descripcion"><?= h($reporte['descripcion']) ?></p>
-                <a class="boton secundario" href="<?= h($reporte['archivo']) ?>">Consultar reporte</a>
+                <h3 class="modulo-titulo"><?= escaparReporte($reporte['titulo']) ?></h3>
+                <p class="reportes-resumen-descripcion"><?= escaparReporte($reporte['descripcion']) ?></p>
+                <a class="boton secundario" href="<?= escaparReporte($reporte['archivo']) ?>">Consultar reporte</a>
             </article>
         <?php endforeach; ?>
     </div>

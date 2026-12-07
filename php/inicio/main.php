@@ -9,6 +9,10 @@
  * Punto clave: esta página es el destino de main.php y no ejecuta operaciones de escritura.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Core\Formateador;
+
 require __DIR__ . '/../config/conexion.php';
 $titulo = 'Inicio';
 $seccionActiva = 'inicio';
@@ -44,13 +48,13 @@ require __DIR__ . '/../includes/menu.php';
         </div>
         <p class="modulo-descripcion">Crear, consultar, editar y eliminar clientes con protección de registros asociados a facturas.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/clientes/ver_clientes.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/clientes/ver_clientes.php">
                 <span>Abrir clientes</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="9 18 15 12 9 6" />
                 </svg>
             </a>
-            <a class="boton secundario" href="<?= h($baseUrl) ?>/php/clientes/crear_cliente.php">
+            <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/clientes/crear_cliente.php">
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="12" y1="5" x2="12" y2="19" />
                     <line x1="5" y1="12" x2="19" y2="12" />
@@ -89,13 +93,13 @@ require __DIR__ . '/../includes/menu.php';
         </div>
         <p class="modulo-descripcion">Crear, consultar, editar y eliminar productos del inventario comercial con supervisión de existencias y precios.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/productos/ver_productos.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/productos/ver_productos.php">
                 <span>Abrir productos</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="9 18 15 12 9 6" />
                 </svg>
             </a>
-            <a class="boton secundario" href="<?= h($baseUrl) ?>/php/productos/crear_producto.php">
+            <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/productos/crear_producto.php">
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="12" y1="5" x2="12" y2="19" />
                     <line x1="5" y1="12" x2="19" y2="12" />
@@ -131,11 +135,11 @@ require __DIR__ . '/../includes/menu.php';
         </div>
         <p class="modulo-descripcion">Registra ventas y consulta o imprime comprobantes con los precios guardados en cada venta.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/facturas/ver_facturas.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/facturas/ver_facturas.php">
                 <span>Consultar facturas</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
             </a>
-            <a class="boton secundario" href="<?= h($baseUrl) ?>/php/facturas/crear_factura.php">Crear factura</a>
+            <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/facturas/crear_factura.php">Crear factura</a>
         </div>
         <div class="modulo-detalles">
             <span class="modulo-detalle-item">
@@ -161,7 +165,7 @@ require __DIR__ . '/../includes/menu.php';
         </div>
         <p class="modulo-descripcion">Consulta las ventas del día o de un período, los productos más vendidos y lo que hay que reponer.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/reportes/ver_reportes.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/reportes/ver_reportes.php">
                 <span>Abrir reportes</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
@@ -190,11 +194,11 @@ require __DIR__ . '/../includes/menu.php';
         </div>
         <p class="modulo-descripcion">Revisa qué se ha hecho en el aplicativo y los errores técnicos que se han registrado.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/historial/acciones.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/historial/acciones.php">
                 <span>Ver acciones</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
-            <a class="boton secundario" href="<?= h($baseUrl) ?>/php/historial/errores.php">Ver errores</a>
+            <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/historial/errores.php">Ver errores</a>
         </div>
         <div class="modulo-detalles">
             <span class="modulo-detalle-item">
@@ -221,11 +225,11 @@ require __DIR__ . '/../includes/menu.php';
         </div>
         <p class="modulo-descripcion">Consulta el manual del usuario y el video explicativo para aprender a usar el aplicativo.</p>
         <div class="modulo-acciones">
-            <a class="boton" href="<?= h($baseUrl) ?>/php/sobre_nosotros/manual_usuario.php">
+            <a class="boton" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/manual_usuario.php">
                 <span>Manual del usuario</span>
                 <svg class="boton-icono" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg>
             </a>
-            <a class="boton secundario" href="<?= h($baseUrl) ?>/php/sobre_nosotros/video_explicativo.php">Video explicativo</a>
+            <a class="boton secundario" href="<?= Formateador::escapar($baseUrl) ?>/php/sobre_nosotros/video_explicativo.php">Video explicativo</a>
         </div>
         <div class="modulo-detalles">
             <span class="modulo-detalle-item">
