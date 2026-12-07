@@ -2,18 +2,21 @@
 
 Para arquitectura POO/SOLID, instalación y estructura del proyecto, consulta el [README](README.md).
 
-## Ramas y flujo obligatorio (3 Pull Requests)
+## Ramas y flujo obligatorio (solo `dev` y `qa`)
+
+El equipo trabaja diariamente **únicamente sobre `dev`** y valida en **`qa`** mediante Pull Request (sin crear ramas temporales adicionales):
 
 | Rama | Propósito | Regla |
 |---|---|---|
-| `dev` | Integración de cambios. | Solo mediante PR desde rama `<tipo>/<nombre>` creada desde `origin/dev`. |
-| `qa` | Validación previa a producción. | **Sin commits directos.** Solo PR desde `dev`. |
-| `main` | Versión estable aprobada. | **Sin commits directos.** Solo PR desde `qa`. |
+| `dev` | Trabajo diario e integración del equipo. | Cada integrante trabaja directamente en `dev` sobre su lista exclusiva de archivos, sincronizando con `git pull --rebase origin dev` y cumpliendo [COMMITS.md](docs/COMMITS.md). |
+| `qa` | Validación previa a producción. | **Sin commits ni `push` directos.** Solo recibe Pull Requests desde `dev` con revisión y aprobación del equipo. |
+| `main` | Versión estable aprobada. | **Sin commits ni `push` directos.** Solo recibe el Pull Request final desde `qa`. |
 
-1. Crea una copia aislada desde `origin/dev` (`git worktree add ../la-unica-poo-<rama> -b <tipo>/<rama> origin/dev`) y haz commits según [COMMITS.md](docs/COMMITS.md).
-2. Abre PR #1 (`<rama>` → `dev`) y fusiona eliminando la rama de trabajo.
-3. Abre PR #2 (`dev` → `qa`), valida PHP 8.2+ con sintaxis limpia, el esquema `referencias/db.sql` (5 tablas y 4 procedimientos almacenados), la arquitectura POO bajo principios SOLID, los módulos funcionales (portal de términos, clientes, productos, facturas, 5 reportes/CSV/impresión, historial, sobre nosotros y wiki), `php tests/seguridad.php`, las pruebas QA y la documentación en [docs/](docs/), y fusiona.
-4. Abre PR #3 (`qa` → `main`), fusiona y elimina el worktree (`git worktree remove ../la-unica-poo-<rama>`).
+1. Clona directamente la rama de integración (`git clone -b dev https://github.com/TheCarlosS5/la-unica-poo.git la-unica-poo`, sin `--depth 1` ni `--single-branch`) y haz commits según [COMMITS.md](docs/COMMITS.md).
+2. Antes de editar o publicar en `dev`, ejecuta `git pull --rebase origin dev` y valida sintaxis con `php -l` en cada archivo modificado.
+3. Al cerrar una fase, abre el Pull Request (`dev` → `qa`) para revisión del equipo (`@TheCarlosS5`, `@Ortiz-png` y demás integrantes), valida PHP 8.2+ con sintaxis limpia, el esquema `referencias/db.sql` (5 tablas y 4 procedimientos almacenados), la arquitectura POO bajo principios SOLID, los módulos funcionales (portal de términos, clientes, productos, facturas, 5 reportes/CSV/impresión, historial, sobre nosotros y wiki), `php tests/seguridad.php`, las pruebas QA y la documentación en [docs/](docs/). **Nunca** presiones «Delete branch» sobre `dev` ni `qa`.
+4. Si QA detecta un fallo en `qa`, nunca se corrige directamente en `qa`: se corrige en `dev` y se abre un nuevo Pull Request `dev` → `qa`.
+5. Al aprobarse la certificación final en `qa`, abre el Pull Request final (`qa` → `main`).
 
 ## Verificación local y Pull Requests
 
