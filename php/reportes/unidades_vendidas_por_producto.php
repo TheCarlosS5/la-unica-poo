@@ -3,45 +3,46 @@
  * Archivo: unidades_vendidas_por_producto.php
  * Módulo: Reportes — unidades vendidas por producto.
  * Propósito: mostrar qué productos se venden más en un rango de fechas.
- * Funcionamiento: lee desde/hasta por GET (por defecto, hoy) y llama a reporte_unidades_vendidas().
- * Solo cuenta facturas Pagado.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Servicios\ExportadorCsv;
+
 require __DIR__ . '/../config/conexion.php';
+require_once __DIR__ . '/datos_reportes.php';
 
 $titulo = 'Unidades vendidas por producto';
 $seccionActiva = 'reportes';
 $hoy = date('Y-m-d');
-$desde = leerTexto($_GET + ['desde' => $hoy], 'desde');
-$hasta = leerTexto($_GET + ['hasta' => $hoy], 'hasta');
+$desde = leerTextoReporte($_GET + ['desde' => $hoy], 'desde');
+$hasta = leerTextoReporte($_GET + ['hasta' => $hoy], 'hasta');
 $errorFiltro = '';
 $errorLectura = false;
 $productos = [];
+$totalUnidades = 0;
+$totalVendido = 0.0;
 
-if (!validarFecha($desde) || !validarFecha($hasta)) {
-    $errorFiltro = 'Ingresa fechas válidas.';
-} elseif ($desde > $hasta) {
-    $errorFiltro = 'La fecha "desde" no puede ser posterior a la fecha "hasta".';
-} else {
-    try {
-        $productos = llamarProcedimiento($conexion, 'CALL reporte_unidades_vendidas(?, ?)', 'ss', [$desde, $hasta]);
-    } catch (Throwable $e) {
-        registrarErrorServidor('reporte_unidades_vendidas', $e);
-        $errorLectura = true;
-    }
+try {
+    $servicioReportes = crearServicioReportes($bd ?? null);
+    $resultado = $servicioReportes->consultarUnidadesVendidas($desde, $hasta);
+    $productos = $resultado['filas'];
+    $totalUnidades = $resultado['total_unidades'];
+    $totalVendido = $resultado['total_vendido'];
+} catch (InvalidArgumentException $e) {
+    $errorFiltro = $e->getMessage();
+} catch (Throwable $e) {
+    registrarErrorReporte('reporte_unidades_vendidas', $e);
+    $errorLectura = true;
 }
 
-$totalUnidades = array_sum(array_column($productos, 'unidades_vendidas'));
-$totalVendido = array_sum(array_map('floatval', array_column($productos, 'total_vendido')));
-
-require_once __DIR__ . '/exportar_csv.php';
 $columnasCsv = [
     ['campo' => 'id_producto', 'titulo' => 'ID producto'],
     ['campo' => 'producto', 'titulo' => 'Producto'],
     ['campo' => 'unidades_vendidas', 'titulo' => 'Unidades vendidas'],
     ['campo' => 'total_vendido', 'titulo' => 'Total vendido (COP)', 'tipo' => 'moneda'],
 ];
-exportarReporteCsv('unidades-vendidas', $columnasCsv, $productos, empty($errorFiltro) && !$errorLectura);
+ExportadorCsv::exportarSiSolicitado('unidades-vendidas', $columnasCsv, $productos, $errorFiltro === '' && !$errorLectura);
 
 require __DIR__ . '/../includes/menu.php';
 require __DIR__ . '/acciones_impresion.php';
@@ -49,7 +50,7 @@ require __DIR__ . '/acciones_impresion.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= escaparReporte($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_reportes.php">Reportes</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -63,11 +64,11 @@ require __DIR__ . '/acciones_impresion.php';
 <form class="filtros-facturas" method="get" data-carga action="unidades_vendidas_por_producto.php" aria-label="Filtrar por fechas">
     <div class="campo">
         <label for="desde">Desde</label>
-        <input id="desde" name="desde" type="date" value="<?= h($desde) ?>" required>
+        <input id="desde" name="desde" type="date" value="<?= escaparReporte($desde) ?>" required>
     </div>
     <div class="campo">
         <label for="hasta">Hasta</label>
-        <input id="hasta" name="hasta" type="date" value="<?= h($hasta) ?>" required>
+        <input id="hasta" name="hasta" type="date" value="<?= escaparReporte($hasta) ?>" required>
     </div>
     <div class="filtro-acciones">
         <button type="submit">Consultar</button>
@@ -76,14 +77,14 @@ require __DIR__ . '/acciones_impresion.php';
 </form>
 
 <?php if ($errorFiltro !== ''): ?>
-    <div class="mensaje error alerta alerta-error" role="alert"><?= h($errorFiltro) ?></div>
+    <div class="mensaje error alerta alerta-error" role="alert"><?= escaparReporte($errorFiltro) ?></div>
 <?php elseif ($errorLectura): ?>
     <div class="mensaje error alerta alerta-error" role="alert">No se pudo generar el reporte. Revisa que el procedimiento reporte_unidades_vendidas exista en la base de datos.</div>
 <?php else: ?>
     <section class="tarjetas reportes-resumen-grid" aria-label="Totales del período">
         <article class="reportes-resumen-card">
             <h2 class="modulo-titulo">Total vendido</h2>
-            <p class="reportes-resumen-valor"><?= h(formatearMonedaCop($totalVendido)) ?></p>
+            <p class="reportes-resumen-valor"><?= escaparReporte(monedaReporte($totalVendido)) ?></p>
             <p class="reportes-resumen-detalle">Solo facturas pagadas.</p>
         </article>
         <article class="reportes-resumen-card">
@@ -117,10 +118,10 @@ require __DIR__ . '/acciones_impresion.php';
             <tbody>
                 <?php foreach ($productos as $producto): ?>
                     <tr>
-                        <td><?= h($producto['producto']) ?></td>
-                        <td><span class="insignia-unidad"><?= h($producto['unidad_medida']) ?></span></td>
+                        <td><?= escaparReporte($producto['producto']) ?></td>
+                        <td><span class="insignia-unidad"><?= escaparReporte($producto['unidad_medida']) ?></span></td>
                         <td class="texto-derecha"><?= number_format((int)$producto['unidades_vendidas'], 0, ',', '.') ?></td>
-                        <td class="texto-derecha celda-destacada"><?= h(formatearMonedaCop($producto['total_vendido'])) ?></td>
+                        <td class="texto-derecha celda-destacada"><?= escaparReporte(monedaReporte($producto['total_vendido'])) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
