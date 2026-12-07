@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace LaUnica\Servicios;
 
-use DateTimeImmutable;
 use InvalidArgumentException;
 use LaUnica\Core\Entorno;
 use LaUnica\Core\Validador;
@@ -14,8 +13,6 @@ use LaUnica\Repositorios\ReporteRepositorioInterface;
  */
 final class ReporteServicio
 {
-    private const STOCK_BAJO_DEFECTO = 5;
-
     /** @var array<string, string> */
     public const VISTAS_VENTAS = [
         'factura' => 'Factura',
@@ -364,7 +361,7 @@ final class ReporteServicio
 
     public static function umbralStockBajo(): int
     {
-        return class_exists(Entorno::class) ? Entorno::STOCK_BAJO : self::STOCK_BAJO_DEFECTO;
+        return Entorno::STOCK_BAJO;
     }
 
     private static function validarRangoFechas(string $desde, string $hasta): void
@@ -380,13 +377,7 @@ final class ReporteServicio
 
     private static function esFechaValida(string $valor): bool
     {
-        if (class_exists(Validador::class)) {
-            return Validador::fecha($valor);
-        }
-
-        $fecha = DateTimeImmutable::createFromFormat('!Y-m-d', $valor);
-
-        return $fecha !== false && $fecha->format('Y-m-d') === $valor;
+        return Validador::fecha($valor);
     }
 
     /**
