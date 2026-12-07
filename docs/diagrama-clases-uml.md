@@ -1,8 +1,6 @@
 # Diagrama de Clases UML — La Única (`la-unica-poo`)
 
-Diagrama técnico de la arquitectura orientada a objetos bajo principios **SOLID** del sistema **La Única** (namespace raíz `LaUnica\`, carga PSR-4 nativa mediante [`src/autoload.php`](../src/autoload.php)).
-
-> **Nota de estado:** Las clases marcadas con `<<planeada>>` corresponden a las capas en integración por sus respectivos responsables en `dev`, mientras que las demás ya están implementadas en `src/`.
+Diagrama técnico completo de la arquitectura orientada a objetos bajo principios **SOLID** del sistema **La Única** (namespace raíz `LaUnica\`, carga PSR-4 nativa mediante [`src/autoload.php`](../src/autoload.php)).
 
 ## 1. Arquitectura completa por capas
 
@@ -41,7 +39,7 @@ classDiagram
             +int FILAS_POR_PAGINA$
             -ConexionBD bd
             +__construct(ConexionBD bd)
-            +consultarPagina(string sql, string tipos, array parametros, int pagina) array
+            +consultarPagina(string sql, string tipos, array parametros, int paginaSolicitada) array
             +renderizar(?array datos, array filtrosGet) string$
         }
 
@@ -56,38 +54,59 @@ classDiagram
         }
 
         class Entorno {
-            <<planeada>>
             +string ZONA_HORARIA$
             +int STOCK_BAJO$
             +int ENTERO_MAXIMO$
             +string RUTA_LOG_ERRORES$
+            +inicializar() void$
+            +baseUrl() string$
         }
 
         class Formateador {
-            <<planeada>>
             +escapar(mixed valor) string$
             +monedaCop(mixed valor) string$
             +esFechaDeHoy(string fechaHora) bool$
         }
 
         class Validador {
-            <<planeada>>
             +leerTexto(array origen, string campo) string$
             +entero(mixed valor, int minimo) ?int$
             +id(mixed valor) ?int$
             +fecha(mixed valor) bool$
+            +longitud(mixed valor) int$
+            +precioDecimal(string valor) bool$
         }
 
         class Seguridad {
-            <<planeada>>
+            +string COOKIE_TERMINOS$
+            +string VALOR_COOKIE_TERMINOS$
+            +int DIAS_COOKIE_TERMINOS$
+            +enviarEncabezadosHttp() void$
             +iniciarSesion() bool$
+            +terminosAceptados() bool$
             +exigirAceptacionTerminos() void$
-            +validarTokenCsrf(mixed token) bool$
+            +aceptarTerminos() void$
+            +revocarTerminos() void$
+            +obtenerTokenCsrf() ?string$
+            +validarTokenCsrf(mixed tokenRecibido) bool$
         }
 
         class ManejadorErrores {
-            <<planeada>>
-            +registrar(string operacion, Throwable error) void$
+            +registrarHandlersGlobales() void$
+            +registrar(string operacion, Throwable error, ?string rutaLog) void$
+            +mostrarPaginaError(string titulo, string mensaje) never$
+        }
+    }
+
+    namespace Excepciones {
+        class DomainException
+
+        class ExcepcionDominio
+
+        class ExcepcionValidacion {
+            -string campo
+            +__construct(string mensaje, string campo, int codigo, ?Throwable previa)
+            +campo() string
         }
     }
 
@@ -118,6 +137,7 @@ classDiagram
             +unidadMedida() string
             +stock() int
             +precioUnitario() string
+            +totalDetalles() int
             +estaAgotado() bool
             +tieneStockBajo() bool
             +puedeEliminarse() bool
@@ -135,6 +155,10 @@ classDiagram
             -?string fechaFactura
             -DetalleFactura[] detalles
             +id() ?int
+            +idCliente() int
+            +nombreCliente() string
+            +estado() string
+            +fechaFactura() ?string
             +agregarDetalle(DetalleFactura detalle) void
             +detalles() DetalleFactura[]
             +estaPagada() bool
@@ -142,6 +166,7 @@ classDiagram
             +calcularTotal() float
             +cantidadUnidades() int
             +desdeFila(array fila, array detalles) Factura$
+            +aArreglo() array
         }
 
         class DetalleFactura {
@@ -152,8 +177,16 @@ classDiagram
             -string unidadMedida
             -string precioUnitario
             -int cantidad
+            +id() ?int
+            +idFactura() ?int
+            +idProducto() int
+            +nombreProducto() string
+            +unidadMedida() string
+            +precioUnitario() string
+            +cantidad() int
             +calcularSubtotal() float
             +desdeFila(array fila) DetalleFactura$
+            +aArreglo() array
         }
 
         class RegistroAccion {
@@ -162,7 +195,13 @@ classDiagram
             -string modulo
             -string accion
             -string descripcion
+            +id() ?int
+            +fecha() string
+            +modulo() string
+            +accion() string
+            +descripcion() string
             +desdeFila(array fila) RegistroAccion$
+            +aArreglo() array
         }
     }
 
@@ -245,7 +284,56 @@ classDiagram
     }
 
     namespace Servicios {
+        class ClienteServicio {
+            -ClienteRepositorioInterface clientes
+            -AuditoriaRepositorioInterface auditoria
+            -?Paginador paginador
+            +__construct(ClienteRepositorioInterface clientes, AuditoriaRepositorioInterface auditoria, ?Paginador paginador)
+            +listarPaginado(string buscar, int pagina) array
+            +obtener(int id) ?Cliente
+            +crear(string documento, string nombre) int
+            +actualizarNombre(int id, string nuevoNombre) Cliente
+            +eliminar(int id) string
+        }
+
+        class ProductoServicio {
+            -ProductoRepositorioInterface productos
+            -AuditoriaRepositorioInterface auditoria
+            -?Paginador paginador
+            +__construct(ProductoRepositorioInterface productos, AuditoriaRepositorioInterface auditoria, ?Paginador paginador)
+            +listarPaginado(string buscar, int pagina) array
+            +obtener(int id) ?Producto
+            +crear(string nombre, string unidad, string stockTexto, string precioTexto) int
+            +actualizar(int id, string nombre, string unidad, string stockTexto, string precioTexto) Producto
+            +eliminar(int id) string
+        }
+
+        class FacturaServicio {
+            -?ConexionBD bd
+            -FacturaRepositorioInterface facturas
+            -ClienteRepositorioInterface clientes
+            -ProductoRepositorioInterface productos
+            -AuditoriaRepositorioInterface auditoria
+            -?Paginador paginador
+            +__construct(?ConexionBD bd, FacturaRepositorioInterface facturas, ClienteRepositorioInterface clientes, ProductoRepositorioInterface productos, AuditoriaRepositorioInterface auditoria, ?Paginador paginador)
+            +listarPaginado(string buscar, string fecha, int pagina) array
+            +obtenerDatosFormularioVenta() array
+            +obtenerComprobante(int idFactura) ?Factura
+            +obtenerResumenCancelacion(int idFactura) array
+            +registrarVenta(string idClienteTexto, array lineas) array
+            +cancelarFactura(int idFactura, string motivo) void
+        }
+
+        class HistorialServicio {
+            +string[] MODULOS_VALIDOS$
+            -?AuditoriaRepositorioInterface auditoria
+            +__construct(?AuditoriaRepositorioInterface auditoria)
+            +consultarAcciones(string desde, string hasta, string modulo) RegistroAccion[]
+            +consultarErroresArchivo(string desde, string hasta, ?string rutaLog) array
+        }
+
         class ReporteServicio {
+            +array VISTAS_VENTAS$
             -ReporteRepositorioInterface reportes
             +__construct(ReporteRepositorioInterface reportes)
             +catalogo() array
@@ -256,28 +344,14 @@ classDiagram
             +consultarExistencias() array
             +consultarReporteCatalogo(string clave) array
             +etiquetaPeriodo(string inicio, string ver) string
+            +umbralStockBajo() int$
         }
 
         class ExportadorCsv {
             +exportarSiSolicitado(string nombreArchivo, array columnas, array filas, bool disponible) void$
             +construirContenido(array columnas, array filas) string$
+            +escribirEnFlujo(resource flujo, array columnas, array filas) void$
             +sanitizarCelda(string valor, string tipo) string$
-        }
-
-        class ClienteServicio {
-            <<planeada>>
-        }
-
-        class ProductoServicio {
-            <<planeada>>
-        }
-
-        class FacturaServicio {
-            <<planeada>>
-        }
-
-        class HistorialServicio {
-            <<planeada>>
         }
     }
 
@@ -285,11 +359,19 @@ classDiagram
     Paginador --> ConexionBD : consulta
     Paginador ..> Formateador : escapa
     ControladorBase ..> Seguridad : valida CSRF y sesión
+    Seguridad ..> Entorno : usa zona y baseUrl
+    Formateador ..> Entorno : usa zona horaria
+    Validador ..> Entorno : usa ENTERO_MAXIMO
+    ManejadorErrores ..> Entorno : usa RUTA_LOG_ERRORES
+    ManejadorErrores ..> Formateador : escapa errores
     RepositorioBase --> ConexionBD : ejecuta SQL preparado
 
+    DomainException <|-- ExcepcionDominio
+    ExcepcionDominio <|-- ExcepcionValidacion
+
     Factura *-- DetalleFactura : contiene líneas históricas
-    Factura ..> Formateador : valida fecha hoy
-    Producto ..> Entorno : consulta STOCK_BAJO
+    Factura ..> Formateador : esFechaDeHoy()
+    Producto ..> Entorno : STOCK_BAJO
 
     RepositorioInterface <|-- ClienteRepositorioInterface
     RepositorioInterface <|-- ProductoRepositorioInterface
@@ -314,27 +396,39 @@ classDiagram
     AuditoriaRepositorio ..> RegistroAccion : hidrata
     AuditoriaRepositorio ..> ManejadorErrores : registra fallos
 
-    ReporteServicio --> ReporteRepositorioInterface : inyección DIP
-    ReporteServicio ..> Entorno : umbral STOCK_BAJO
-    ReporteServicio ..> Validador : valida fechas
-
     ClienteServicio --> ClienteRepositorioInterface : inyección DIP
     ClienteServicio --> AuditoriaRepositorioInterface : inyección DIP
+    ClienteServicio ..> ExcepcionValidacion : lanza
+    ClienteServicio ..> ExcepcionDominio : lanza
+
     ProductoServicio --> ProductoRepositorioInterface : inyección DIP
     ProductoServicio --> AuditoriaRepositorioInterface : inyección DIP
+    ProductoServicio ..> ExcepcionValidacion : lanza
+    ProductoServicio ..> ExcepcionDominio : lanza
+
+    FacturaServicio --> ConexionBD : transacciones
     FacturaServicio --> FacturaRepositorioInterface : inyección DIP
     FacturaServicio --> ClienteRepositorioInterface : inyección DIP
     FacturaServicio --> ProductoRepositorioInterface : inyección DIP
     FacturaServicio --> AuditoriaRepositorioInterface : inyección DIP
+    FacturaServicio ..> ExcepcionValidacion : lanza
+    FacturaServicio ..> ExcepcionDominio : lanza
+
     HistorialServicio --> AuditoriaRepositorioInterface : inyección DIP opcional
+    HistorialServicio ..> Entorno : RUTA_LOG_ERRORES
+    HistorialServicio ..> Validador : fecha()
+
+    ReporteServicio --> ReporteRepositorioInterface : inyección DIP
+    ReporteServicio ..> Entorno : STOCK_BAJO
+    ReporteServicio ..> Validador : fecha()
 ```
 
 ## 2. Mapeo de principios SOLID en la arquitectura
 
 | Principio | Aplicación concreta en `src/` |
 | :--- | :--- |
-| **S — Responsabilidad Única (SRP)** | `ConfiguracionBD` carga credenciales; `ConexionBD` gestiona `mysqli` y procedimientos; las `Entidades` modelan invariantes; los `Repositorios` ejecutan SQL preparado; los `Servicios` (`ReporteServicio`, `ExportadorCsv`, etc.) concentran reglas de negocio; `php/*` renderiza HTML/HTTP. |
-| **O — Abierto/Cerrado (OCP)** | `RepositorioBase` y `ControladorBase` centralizan operaciones comunes (`consultarUno`, `consultarTodos`, `ejecutarEscritura`, `exigirPost`, `exigirCsrf`, `redirigir`) para incorporar módulos como `ReporteRepositorio` sin alterar las clases base. |
+| **S — Responsabilidad Única (SRP)** | `ConfiguracionBD` carga credenciales; `ConexionBD` gestiona `mysqli`; `Entorno`/`Validador`/`Formateador`/`Seguridad`/`ManejadorErrores` separan entorno, validación, escape, seguridad y logs; las `Entidades` modelan invariantes; los `Repositorios` ejecutan SQL preparado; los `Servicios` concentran reglas de negocio; `php/*` renderiza HTTP/HTML. |
+| **O — Abierto/Cerrado (OCP)** | `RepositorioBase` y `ControladorBase` centralizan operaciones comunes (`consultarUno`, `consultarTodos`, `ejecutarEscritura`, `exigirPost`, `exigirCsrf`, `redirigir`) para incorporar nuevos módulos como `ReporteRepositorio` sin alterar las clases base. |
 | **L — Sustitución de Liskov (LSP)** | `ClienteRepositorio`, `ProductoRepositorio` y `FacturaRepositorio` cumplen `RepositorioInterface::buscarPorId(int $id): ?object` con retorno covariante (`?Cliente`, `?Producto`, `?Factura`). |
 | **I — Segregación de Interfaces (ISP)** | `AuditoriaRepositorioInterface` y `ReporteRepositorioInterface` no heredan `RepositorioInterface` porque ni auditoría ni reportes buscan entidades por ID; cada módulo expone únicamente su contrato necesario. |
-| **D — Inversión de Dependencias (DIP)** | Los servicios (`ReporteServicio`, etc.) reciben interfaces (`ReporteRepositorioInterface`, `ClienteRepositorioInterface`, etc.) en el constructor, desacoplando la lógica de negocio de MySQL para facilitar pruebas unitarias con dobles. |
+| **D — Inversión de Dependencias (DIP)** | Los servicios (`ClienteServicio`, `ProductoServicio`, `FacturaServicio`, `HistorialServicio`, `ReporteServicio`) reciben interfaces (`*RepositorioInterface`) en su constructor, desacoplando la lógica de negocio de MySQL para probar con dobles sin base de datos. |
