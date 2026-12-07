@@ -10,7 +10,6 @@ declare(strict_types=1);
 
 use LaUnica\Core\ConexionBD;
 use LaUnica\Core\ConfiguracionBD;
-use LaUnica\Core\Entorno;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -22,39 +21,22 @@ use LaUnica\Servicios\ClienteServicio;
 
 require __DIR__ . '/../config/conexion.php';
 
-$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
-    ? Formateador::escapar($valor)
-    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$validarIdCampo = static function (mixed $valor): ?int {
-    if (method_exists(Validador::class, 'id')) {
-        return Validador::id($valor);
-    }
-    $numero = filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
-    return $numero === false ? null : (int)$numero;
-};
-$tokenCsrf = method_exists(Seguridad::class, 'obtenerTokenCsrf')
-    ? Seguridad::obtenerTokenCsrf()
-    : (function_exists('obtenerTokenCsrf') ? obtenerTokenCsrf() : null);
-$validarCsrf = static fn (mixed $token): bool => method_exists(Seguridad::class, 'validarTokenCsrf')
-    ? Seguridad::validarTokenCsrf($token)
-    : (function_exists('validarTokenCsrf') ? (bool)validarTokenCsrf($token) : false);
-$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
-
 $titulo = 'Eliminar cliente';
 $seccionActiva = 'clientes';
+$tokenCsrf = Seguridad::obtenerTokenCsrf();
 
 $mensajeResultado = '';
 $esError = false;
 $mostrarConfirmacion = false;
 $nombreCliente = '';
 
-$idCliente = $validarIdCampo($_POST['id_cliente'] ?? '');
+$idCliente = Validador::id($_POST['id_cliente'] ?? '');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     http_response_code(400);
     $mensajeResultado = 'Solicitud no válida.';
     $esError = true;
-} elseif (!$validarCsrf($_POST['csrf_token'] ?? null)) {
+} elseif (!Seguridad::validarTokenCsrf($_POST['csrf_token'] ?? null)) {
     http_response_code(403);
     $mensajeResultado = 'No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.';
     $esError = true;
@@ -64,9 +46,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     $esError = true;
 } else {
     try {
-        $conexionBd = ($bd ?? null) instanceof ConexionBD
-            ? $bd
-            : new ConexionBD(ConfiguracionBD::cargar());
+        $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
         $servicioClientes = new ClienteServicio(
             new ClienteRepositorio($conexionBd),
             new AuditoriaRepositorio($conexionBd)
@@ -95,11 +75,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
         $mensajeResultado = $e->getMessage();
         $esError = true;
     } catch (Throwable $e) {
-        if (method_exists(ManejadorErrores::class, 'registrar')) {
-            ManejadorErrores::registrar('eliminar_cliente', $e);
-        } elseif (function_exists('registrarErrorServidor')) {
-            registrarErrorServidor('eliminar_cliente', $e);
-        }
+        ManejadorErrores::registrar('eliminar_cliente', $e);
         $mensajeResultado = 'Error en el servidor al procesar la eliminación.';
         $esError = true;
     }
@@ -110,7 +86,7 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_clientes.php">Clientes</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -144,9 +120,9 @@ require __DIR__ . '/../includes/menu.php';
 
             <dl class="tarjeta-registro-eliminar">
                 <dt>Documento</dt>
-                <dd><span class="chip-id">#<?= $escapar($idCliente) ?></span></dd>
+                <dd><span class="chip-id">#<?= Formateador::escapar($idCliente) ?></span></dd>
                 <dt>Nombre</dt>
-                <dd><?= $escapar($nombreCliente) ?></dd>
+                <dd><?= Formateador::escapar($nombreCliente) ?></dd>
             </dl>
 
             <div class="nota nota-informativa" style="margin: 0;">
@@ -160,9 +136,9 @@ require __DIR__ . '/../includes/menu.php';
 
         <form method="post" action="eliminar_cliente.php">
             <?php if ($tokenCsrf !== null): ?>
-                <input type="hidden" name="csrf_token" value="<?= $escapar($tokenCsrf) ?>">
+                <input type="hidden" name="csrf_token" value="<?= Formateador::escapar($tokenCsrf) ?>">
             <?php endif; ?>
-            <input type="hidden" name="id_cliente" value="<?= $escapar($idCliente) ?>">
+            <input type="hidden" name="id_cliente" value="<?= Formateador::escapar($idCliente) ?>">
             <input type="hidden" name="confirmar" value="si">
             <div class="panel-confirmacion-pie">
                 <a class="boton secundario" href="ver_clientes.php">Cancelar</a>
@@ -191,7 +167,7 @@ require __DIR__ . '/../includes/menu.php';
                     <?php endif; ?>
                 </svg>
                 <div class="alerta-contenido">
-                    <strong><?= $esError ? 'Operación bloqueada' : 'Operación exitosa' ?>:</strong> <?= $escapar($mensajeResultado) ?>
+                    <strong><?= $esError ? 'Operación bloqueada' : 'Operación exitosa' ?>:</strong> <?= Formateador::escapar($mensajeResultado) ?>
                 </div>
             </div>
 

@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 use LaUnica\Core\ConexionBD;
 use LaUnica\Core\ConfiguracionBD;
-use LaUnica\Core\Entorno;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -24,22 +23,9 @@ use LaUnica\Servicios\ClienteServicio;
 
 require __DIR__ . '/../config/conexion.php';
 
-$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
-    ? Formateador::escapar($valor)
-    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$leerCampo = static fn (array $origen, string $campo): string => method_exists(Validador::class, 'leerTexto')
-    ? Validador::leerTexto($origen, $campo)
-    : (isset($origen[$campo]) && is_string($origen[$campo]) ? trim($origen[$campo]) : '');
-$tokenCsrf = method_exists(Seguridad::class, 'obtenerTokenCsrf')
-    ? Seguridad::obtenerTokenCsrf()
-    : (function_exists('obtenerTokenCsrf') ? obtenerTokenCsrf() : null);
-$validarCsrf = static fn (mixed $token): bool => method_exists(Seguridad::class, 'validarTokenCsrf')
-    ? Seguridad::validarTokenCsrf($token)
-    : (function_exists('validarTokenCsrf') ? (bool)validarTokenCsrf($token) : false);
-$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
-
 $titulo = 'Crear cliente';
 $seccionActiva = 'clientes';
+$tokenCsrf = Seguridad::obtenerTokenCsrf();
 $mensajeExito = (($_GET['creado'] ?? '') === '1') ? 'Cliente creado correctamente.' : '';
 $mensajeError = '';
 $campoError = '';
@@ -48,17 +34,15 @@ $idCliente = '';
 $nombreCliente = '';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    $idCliente = $leerCampo($_POST, 'id_cliente');
-    $nombreCliente = $leerCampo($_POST, 'nombre');
+    $idCliente = Validador::leerTexto($_POST, 'id_cliente');
+    $nombreCliente = Validador::leerTexto($_POST, 'nombre');
 
-    if (!$validarCsrf($_POST['csrf_token'] ?? null)) {
+    if (!Seguridad::validarTokenCsrf($_POST['csrf_token'] ?? null)) {
         http_response_code(403);
         $mensajeError = 'No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.';
     } else {
         try {
-            $conexionBd = ($bd ?? null) instanceof ConexionBD
-                ? $bd
-                : new ConexionBD(ConfiguracionBD::cargar());
+            $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
             $servicioClientes = new ClienteServicio(
                 new ClienteRepositorio($conexionBd),
                 new AuditoriaRepositorio($conexionBd)
@@ -73,11 +57,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         } catch (ExcepcionDominio $e) {
             $mensajeError = $e->getMessage();
         } catch (Throwable $e) {
-            if (method_exists(ManejadorErrores::class, 'registrar')) {
-                ManejadorErrores::registrar('crear_cliente', $e);
-            } elseif (function_exists('registrarErrorServidor')) {
-                registrarErrorServidor('crear_cliente', $e);
-            }
+            ManejadorErrores::registrar('crear_cliente', $e);
             $mensajeError = 'No se pudo crear el cliente por un problema de base de datos. Inténtalo de nuevo.';
         }
     }
@@ -88,7 +68,7 @@ require __DIR__ . '/../includes/menu.php';
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
+            <a href="<?= Formateador::escapar($baseUrl) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_clientes.php">Clientes</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -107,7 +87,7 @@ require __DIR__ . '/../includes/menu.php';
                     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                     <polyline points="22 4 12 14.01 9 11.01" />
                 </svg>
-                <div class="alerta-contenido"><?= $escapar($mensajeExito) ?></div>
+                <div class="alerta-contenido"><?= Formateador::escapar($mensajeExito) ?></div>
             </div>
         <?php endif; ?>
 
@@ -118,21 +98,21 @@ require __DIR__ . '/../includes/menu.php';
                     <line x1="12" y1="8" x2="12" y2="12" />
                     <line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
-                <div class="alerta-contenido"><?= $escapar($mensajeError) ?></div>
+                <div class="alerta-contenido"><?= Formateador::escapar($mensajeError) ?></div>
             </div>
         <?php endif; ?>
 
         <form method="post">
             <?php if ($tokenCsrf !== null): ?>
-                <input type="hidden" name="csrf_token" value="<?= $escapar($tokenCsrf) ?>">
+                <input type="hidden" name="csrf_token" value="<?= Formateador::escapar($tokenCsrf) ?>">
             <?php endif; ?>
             <div class="campo">
                 <label for="id_cliente">
                     <span>Documento del cliente</span>
                     <span class="ayuda" style="margin:0;">Requerido</span>
                 </label>
-                <input id="id_cliente" name="id_cliente" type="number" min="1" max="2147483647" step="1" inputmode="numeric" autofocus value="<?= $escapar($idCliente) ?>" placeholder="Ej. 1075123456" required <?= $campoError === 'id_cliente' ? 'aria-invalid="true"' : '' ?> aria-describedby="ayuda-id-cliente <?= $campoError === 'id_cliente' ? 'error-id_cliente' : '' ?>">
-                <?php if ($campoError === 'id_cliente'): ?><span id="error-id_cliente" class="error-campo"><?= $escapar($mensajeError) ?></span><?php endif; ?>
+                <input id="id_cliente" name="id_cliente" type="number" min="1" max="2147483647" step="1" inputmode="numeric" autofocus value="<?= Formateador::escapar($idCliente) ?>" placeholder="Ej. 1075123456" required <?= $campoError === 'id_cliente' ? 'aria-invalid="true"' : '' ?> aria-describedby="ayuda-id-cliente<?= $campoError === 'id_cliente' ? ' error-id_cliente' : '' ?>">
+                <?php if ($campoError === 'id_cliente'): ?><span id="error-id_cliente" class="error-campo"><?= Formateador::escapar($mensajeError) ?></span><?php endif; ?>
                 <span id="ayuda-id-cliente" class="ayuda texto-ayuda">Número de documento sin puntos ni espacios. No puede repetirse.</span>
             </div>
             <div class="campo">
@@ -140,8 +120,8 @@ require __DIR__ . '/../includes/menu.php';
                     <span>Nombre completo</span>
                     <span class="ayuda" style="margin:0;">Hasta 100 caracteres</span>
                 </label>
-                <input id="nombre" name="nombre" type="text" maxlength="100" pattern=".*\S+.*" title="El nombre no puede estar vacío ni contener solo espacios" value="<?= $escapar($nombreCliente) ?>" placeholder="Ej. Carlos Ramirez" required <?= $campoError === 'nombre' ? 'aria-invalid="true"' : '' ?> aria-describedby=" <?= $campoError === 'nombre' ? 'error-nombre' : '' ?>">
-                <?php if ($campoError === 'nombre'): ?><span id="error-nombre" class="error-campo"><?= $escapar($mensajeError) ?></span><?php endif; ?>
+                <input id="nombre" name="nombre" type="text" maxlength="100" pattern=".*\S+.*" title="El nombre no puede estar vacío ni contener solo espacios" value="<?= Formateador::escapar($nombreCliente) ?>" placeholder="Ej. Carlos Ramirez" required <?= $campoError === 'nombre' ? 'aria-invalid="true" aria-describedby="error-nombre"' : '' ?>>
+                <?php if ($campoError === 'nombre'): ?><span id="error-nombre" class="error-campo"><?= Formateador::escapar($mensajeError) ?></span><?php endif; ?>
             </div>
 
             <div class="fila-botones">
