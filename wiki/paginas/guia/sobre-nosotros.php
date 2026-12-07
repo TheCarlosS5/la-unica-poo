@@ -1,0 +1,12 @@
+<?php if (!defined('LA_UNICA_WIKI')) { exit; } ?>
+<p>La sección <strong>Sobre nosotros</strong> reúne SRS, manual del usuario, manual técnico, PAC, video y esta wiki.</p><figure class="captura"><img src="img/sobre-nosotros.webp" alt="Recursos integrados en Sobre nosotros" loading="lazy"><figcaption>Recursos integrados en Sobre nosotros</figcaption></figure>
+<ul><li><span class="marca-num">1</span> Manual del Usuario.</li><li><span class="marca-num">2</span> Video explicativo.</li><li><span class="marca-num">3</span> Wiki.</li></ul><p>También están las tarjetas del SRS completo, manual técnico y PAC. Los PDF se abren dentro de la interfaz.</p><h2 id="manual-del-usuario">Manual del Usuario</h2>
+<p>La versión 2.1 de <code>referencias/manual.pdf</code> explica los módulos con capturas. Usa el visor para cambiar de página, buscar, hacer zoom, descargar o imprimir.</p><figure class="captura"><img src="img/sobre-nosotros-manual.webp" alt="Manual del usuario integrado" loading="lazy"><figcaption>Manual del usuario integrado</figcaption></figure>
+
+<h2 id="video-explicativo">Video explicativo</h2>
+<p>El reproductor usa <code>assets/video/1.mp4</code>. No inicia automáticamente. Sus controles permiten reproducir, pausar, ajustar volumen y abrir pantalla completa. Es una presentación complementaria; las instrucciones operativas vigentes están en los manuales y esta wiki.</p><figure class="captura"><img src="img/sobre-nosotros-video.webp" alt="Video explicativo integrado" loading="lazy"><figcaption>Video explicativo integrado</figcaption></figure>
+
+<h2 id="esta-wiki">Esta wiki</h2>
+<p>Se abre desde Sobre nosotros o en <code>…/wiki/</code>. La wiki y el Historial de errores funcionan sin SQL. Las páginas de Sobre nosotros sí cargan la conexión SQL; sus archivos PDF públicos pueden abrirse directamente si el servidor web funciona.</p>
+<h2 id="otros-documentos-del-proyecto">Documentos vigentes</h2>
+<div class="tabla-wiki"><table><thead><tr><th>Archivo</th><th>Versión y contenido</th></tr></thead><tbody><tr><td>SRS.docx / SRS.pdf</td><td>1.6 — requisitos y criterios de aceptación.</td></tr><tr><td>manual.docx / manual.pdf</td><td>2.1 — operación del aplicativo.</td></tr><tr><td>manual_tecnico.docx / manual_tecnico.pdf</td><td>1.4 — instalación, arquitectura y mantenimiento.</td></tr><tr><td>PAC.docx / PAC.pdf</td><td>2.0 — matriz de 25 casos y regresiones de acceso local y CSV.</td></tr><tr><td>db.sql</td><td>Instalación nueva: cinco tablas y cuatro procedimientos.</td></tr></tbody></table></div>
