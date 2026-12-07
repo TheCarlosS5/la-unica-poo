@@ -2,16 +2,58 @@
 /**
  * Archivo: cancelar_factura.php
  * Módulo: Facturas — cancelación.
- * Propósito: cancelar una factura Pagado y reponer sus cantidades de inventario una sola vez.
- * Funcionamiento: exige POST y token CSRF. Primero muestra una pantalla de confirmación con los datos
- * de la factura; al confirmar (confirmar=si), dentro de una transacción bloquea la factura y productos,
- * agrupa cantidades por producto, repone stock, cambia el estado a Cancelado y confirma.
- * Puntos clave: solo se cancelan facturas Pagado del mismo día de la venta (para no alterar cierres
- * pasados); no admite una segunda cancelación. Cualquier
- * fallo provoca rollback, registra detalles técnicos en el log y devuelve el resultado por redirección 303.
+ * Propósito: confirmar y ejecutar la cancelación de una factura Pagado del mismo día vía FacturaServicio.
+ * Puntos clave: exige POST y CSRF, muestra confirmación con motivo obligatorio (1..160),
+ * delega la transacción y reposición de stock al servicio y redirige con HTTP 303 + flash.
  */
 
+declare(strict_types=1);
+
+use LaUnica\Core\ConexionBD;
+use LaUnica\Core\ConfiguracionBD;
+use LaUnica\Core\Entorno;
+use LaUnica\Core\Formateador;
+use LaUnica\Core\ManejadorErrores;
+use LaUnica\Core\Seguridad;
+use LaUnica\Core\Validador;
+use LaUnica\Excepciones\ExcepcionDominio;
+use LaUnica\Repositorios\AuditoriaRepositorio;
+use LaUnica\Repositorios\ClienteRepositorio;
+use LaUnica\Repositorios\FacturaRepositorio;
+use LaUnica\Repositorios\ProductoRepositorio;
+use LaUnica\Servicios\FacturaServicio;
+
 require __DIR__ . '/../config/conexion.php';
+
+$escapar = static fn (mixed $valor): string => method_exists(Formateador::class, 'escapar')
+    ? Formateador::escapar($valor)
+    : htmlspecialchars((string)$valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$moneda = static fn (mixed $valor): string => method_exists(Formateador::class, 'monedaCop')
+    ? Formateador::monedaCop($valor)
+    : '$' . number_format((float)$valor, 2, ',', '.') . ' COP';
+$leerCampo = static fn (array $origen, string $campo): string => method_exists(Validador::class, 'leerTexto')
+    ? Validador::leerTexto($origen, $campo)
+    : (isset($origen[$campo]) && is_string($origen[$campo]) ? trim($origen[$campo]) : '');
+$validarIdCampo = static function (mixed $valor): ?int {
+    if (method_exists(Validador::class, 'id')) {
+        return Validador::id($valor);
+    }
+    $numero = filter_var($valor, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+    return $numero === false ? null : (int)$numero;
+};
+$medirLongitud = static fn (string $valor): int => method_exists(Validador::class, 'longitud')
+    ? Validador::longitud($valor)
+    : mb_strlen($valor, 'UTF-8');
+$iniciarSesion = static fn (): bool => method_exists(Seguridad::class, 'iniciarSesion')
+    ? Seguridad::iniciarSesion()
+    : (function_exists('sesionDisponible') ? (bool)sesionDisponible() : session_status() === PHP_SESSION_ACTIVE);
+$validarCsrf = static fn (mixed $token): bool => method_exists(Seguridad::class, 'validarTokenCsrf')
+    ? Seguridad::validarTokenCsrf($token)
+    : (function_exists('validarTokenCsrf') ? (bool)validarTokenCsrf($token) : false);
+$obtenerCsrf = static fn (): ?string => method_exists(Seguridad::class, 'obtenerTokenCsrf')
+    ? Seguridad::obtenerTokenCsrf()
+    : (function_exists('obtenerTokenCsrf') ? obtenerTokenCsrf() : null);
+$baseUrlVista = method_exists(Entorno::class, 'baseUrl') ? Entorno::baseUrl() : (string)($baseUrl ?? '');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     header('Allow: POST');
@@ -19,68 +61,86 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     exit('Método no permitido.');
 }
 
-$idFactura = validarId($_POST['id_factura'] ?? null);
+$idFactura = $validarIdCampo($_POST['id_factura'] ?? null);
 if ($idFactura === null) {
     http_response_code(400);
     exit('El identificador de factura no es válido.');
 }
 
-if (!validarTokenCsrf($_POST['csrf_token'] ?? null)) {
+if (!$validarCsrf($_POST['csrf_token'] ?? null)) {
     http_response_code(403);
     exit('No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.');
 }
 
-$motivo = leerTexto($_POST, 'motivo');
-$errorMotivo = ($_POST['confirmar'] ?? '') === 'si' && ($motivo === '' || longitudTexto($motivo) > 160);
+$redirigirConResultado = static function (int $id, bool $exito, string $mensaje) use ($iniciarSesion): never {
+    if ($iniciarSesion()) {
+        $_SESSION['resultado_cancelacion_factura'] = [
+            'id' => $id,
+            'exito' => $exito,
+            'mensaje' => $mensaje,
+        ];
+    }
+    header('Location: imprimir_factura.php?id=' . $id, true, 303);
+    exit;
+};
 
-// Primer paso: sin confirmar=si se muestra la pantalla de confirmación con los datos de la factura.
-if (($_POST['confirmar'] ?? '') !== 'si' || $errorMotivo) {
+try {
+    $conexionBd = ($bd ?? null) instanceof ConexionBD
+        ? $bd
+        : new ConexionBD(ConfiguracionBD::cargar());
+    $servicioFacturas = new FacturaServicio(
+        $conexionBd,
+        new FacturaRepositorio($conexionBd),
+        new ClienteRepositorio($conexionBd),
+        new ProductoRepositorio($conexionBd),
+        new AuditoriaRepositorio($conexionBd)
+    );
+} catch (Throwable $e) {
+    if (method_exists(ManejadorErrores::class, 'registrar')) {
+        ManejadorErrores::registrar('cancelar_factura', $e);
+    } elseif (function_exists('registrarErrorServidor')) {
+        registrarErrorServidor('cancelar_factura', $e);
+    }
+    $redirigirConResultado($idFactura, false, 'No se pudo cargar la factura.');
+}
+
+$motivo = $leerCampo($_POST, 'motivo');
+$esConfirmado = (($_POST['confirmar'] ?? '') === 'si');
+$errorMotivo = $esConfirmado && ($motivo === '' || $medirLongitud($motivo) > 160);
+
+// Primer paso: sin confirmar=si (o con motivo inválido) se muestra la pantalla de confirmación.
+if (!$esConfirmado || $errorMotivo) {
     try {
-        $consulta = $conexion->prepare(
-            'SELECT f.nombre_cliente, f.fecha_factura, f.estado_factura, COUNT(d.id_detalle_factura) AS lineas, '
-            . 'COALESCE(SUM(d.cantidad), 0) AS unidades, COALESCE(SUM(d.cantidad * d.precio_unitario), 0) AS total '
-            . 'FROM facturas f LEFT JOIN detalle_facturas d ON d.id_factura = f.id_factura '
-            . 'WHERE f.id_factura = ? GROUP BY f.id_factura, f.nombre_cliente, f.fecha_factura, f.estado_factura'
-        );
-        $consulta->bind_param('i', $idFactura);
-        $consulta->execute();
-        $factura = $consulta->get_result()->fetch_assoc();
-        $consulta->close();
+        $factura = $servicioFacturas->obtenerResumenCancelacion($idFactura);
+    } catch (ExcepcionDominio $e) {
+        $redirigirConResultado($idFactura, false, $e->getMessage());
     } catch (Throwable $e) {
-        registrarErrorServidor('confirmar_cancelacion_factura', $e);
-        $factura = null;
+        if (method_exists(ManejadorErrores::class, 'registrar')) {
+            ManejadorErrores::registrar('confirmar_cancelacion_factura', $e);
+        } elseif (function_exists('registrarErrorServidor')) {
+            registrarErrorServidor('confirmar_cancelacion_factura', $e);
+        }
+        $redirigirConResultado($idFactura, false, 'No se pudo cargar la factura.');
     }
 
-    // Si la factura no existe, ya no está pagada o no es de hoy, se vuelve al comprobante con el aviso.
-    $avisoNoCancelable = '';
-    if ($factura === null) {
-        $avisoNoCancelable = 'No se pudo cargar la factura.';
-    } elseif ($factura['estado_factura'] !== 'Pagado') {
-        $avisoNoCancelable = 'Esta factura ya está cancelada.';
-    } elseif (!esFacturaDeHoy($factura['fecha_factura'])) {
-        $avisoNoCancelable = 'Solo se pueden cancelar facturas el mismo día de la venta.';
-    }
-    if ($avisoNoCancelable !== '') {
-        if (sesionDisponible()) {
-            $_SESSION['resultado_cancelacion_factura'] = [
-                'id' => $idFactura,
-                'exito' => false,
-                'mensaje' => $avisoNoCancelable,
-            ];
-        }
-        header('Location: imprimir_factura.php?id=' . $idFactura, true, 303);
-        exit;
+    $fechaTexto = (string)($factura['fecha_factura'] ?? '');
+    try {
+        $fechaConfirmacion = $fechaTexto !== ''
+            ? (new DateTimeImmutable($fechaTexto))->format('d/m/Y H:i')
+            : 'Sin fecha registrada';
+    } catch (Throwable) {
+        $fechaConfirmacion = $fechaTexto;
     }
 
     $titulo = 'Cancelar factura';
     $seccionActiva = 'facturas';
-    $tokenCsrf = obtenerTokenCsrf();
+    $tokenCsrf = $obtenerCsrf();
     require __DIR__ . '/../includes/menu.php';
     ?>
 <div class="encabezado-vista">
     <div class="encabezado-info">
         <nav class="miga-pan" aria-label="Ruta de navegación">
-            <a href="<?= h($baseUrl) ?>/main.php">Inicio</a>
+            <a href="<?= $escapar($baseUrlVista) ?>/main.php">Inicio</a>
             <span class="miga-separador" aria-hidden="true">/</span>
             <a href="ver_facturas.php">Facturas</a>
             <span class="miga-separador" aria-hidden="true">/</span>
@@ -113,11 +173,11 @@ if (($_POST['confirmar'] ?? '') !== 'si' || $errorMotivo) {
             <dt>Factura</dt>
             <dd><span class="chip-id">#<?= (int)$idFactura ?></span></dd>
             <dt>Cliente</dt>
-            <dd><?= h($factura['nombre_cliente']) ?></dd>
+            <dd><?= $escapar($factura['nombre_cliente']) ?></dd>
             <dt>Fecha</dt>
-            <dd><?= h(date('d/m/Y H:i', strtotime($factura['fecha_factura']))) ?></dd>
+            <dd><?= $escapar($fechaConfirmacion) ?></dd>
             <dt>Total</dt>
-            <dd><?= h(formatearMonedaCop($factura['total'])) ?></dd>
+            <dd><?= $escapar($moneda($factura['total'])) ?></dd>
         </dl>
 
         <div class="nota nota-informativa" style="margin: 0;">
@@ -131,13 +191,13 @@ if (($_POST['confirmar'] ?? '') !== 'si' || $errorMotivo) {
 
     <form method="post" action="cancelar_factura.php">
         <?php if ($tokenCsrf !== null): ?>
-            <input type="hidden" name="csrf_token" value="<?= h($tokenCsrf) ?>">
+            <input type="hidden" name="csrf_token" value="<?= $escapar($tokenCsrf) ?>">
         <?php endif; ?>
         <input type="hidden" name="id_factura" value="<?= (int)$idFactura ?>">
         <input type="hidden" name="confirmar" value="si">
         <div class="campo motivo-cancelacion">
             <label for="motivo">Motivo de la cancelación</label>
-            <textarea id="motivo" name="motivo" maxlength="160" required aria-describedby="ayuda-motivo<?= $errorMotivo ? ' error-motivo' : '' ?>" <?= $errorMotivo ? 'aria-invalid="true"' : '' ?>><?= h($motivo) ?></textarea>
+            <textarea id="motivo" name="motivo" maxlength="160" required aria-describedby="ayuda-motivo<?= $errorMotivo ? ' error-motivo' : '' ?>" <?= $errorMotivo ? 'aria-invalid="true"' : '' ?>><?= $escapar($motivo) ?></textarea>
             <span class="ayuda" id="ayuda-motivo">Escribe el motivo, hasta 160 caracteres. Quedará en el historial.</span>
             <?php if ($errorMotivo): ?><span class="error-campo" id="error-motivo" role="alert">El motivo es obligatorio y admite hasta 160 caracteres.</span><?php endif; ?>
         </div>
@@ -159,105 +219,16 @@ if (($_POST['confirmar'] ?? '') !== 'si' || $errorMotivo) {
     exit;
 }
 
-$transaccionIniciada = false;
-$mensajeResultado = '';
-$cancelacionExitosa = false;
-
 try {
-    // El cambio de estado y la reposición de todas las existencias forman una sola operación.
-    $conexion->begin_transaction();
-    $transaccionIniciada = true;
-
-    $consultaFactura = $conexion->prepare('SELECT estado_factura, fecha_factura FROM facturas WHERE id_factura = ? FOR UPDATE');
-    $consultaFactura->bind_param('i', $idFactura);
-    $consultaFactura->execute();
-    $filaFactura = $consultaFactura->get_result()->fetch_assoc();
-    $consultaFactura->close();
-
-    if ($filaFactura === null) {
-        throw new DomainException('No existe esa factura; no se modificó el inventario.');
-    }
-    if ($filaFactura['estado_factura'] !== 'Pagado') {
-        $mensajeEstado = $filaFactura['estado_factura'] === 'Cancelado'
-            ? 'Esta factura ya está cancelada; no se repuso el inventario otra vez.'
-            : 'Solo se pueden cancelar facturas con estado Pagado.';
-        throw new DomainException($mensajeEstado);
-    }
-    // Se vuelve a comprobar aquí por si la confirmación quedó abierta hasta pasada la medianoche.
-    if (!esFacturaDeHoy($filaFactura['fecha_factura'])) {
-        throw new DomainException('Solo se pueden cancelar facturas el mismo día de la venta; no se modificó el inventario.');
-    }
-
-    // Agrupar líneas evita actualizar varias veces el mismo producto en una factura.
-    $consultaDetalles = $conexion->prepare('SELECT id_producto, SUM(cantidad) AS cantidad_total FROM detalle_facturas WHERE id_factura = ? GROUP BY id_producto ORDER BY id_producto');
-    $consultaDetalles->bind_param('i', $idFactura);
-    $consultaDetalles->execute();
-    $resultadoDetalles = $consultaDetalles->get_result();
-    $productosFactura = $resultadoDetalles->fetch_all(MYSQLI_ASSOC);
-    $resultadoDetalles->free();
-    $consultaDetalles->close();
-
-    if ($productosFactura === []) {
-        throw new DomainException('La factura no tiene detalles; no se puede reponer el inventario.');
-    }
-
-    // La suma stock = stock + cantidad es atómica en MySQL; la cantidad viene de la base (CHECK cantidad > 0).
-    $actualizarStock = $conexion->prepare('UPDATE productos SET stock = stock + ? WHERE id_producto = ?');
-    foreach ($productosFactura as $productoFactura) {
-        $cantidad = (int)$productoFactura['cantidad_total'];
-        $idProducto = (int)$productoFactura['id_producto'];
-        $actualizarStock->bind_param('ii', $cantidad, $idProducto);
-        $actualizarStock->execute();
-        if ($actualizarStock->affected_rows !== 1) {
-            throw new DomainException('No se encontró un producto de la factura; no se aplicaron cambios.');
-        }
-    }
-    $actualizarStock->close();
-
-    // La condición de estado también protege frente a una cancelación repetida o concurrente.
-    $actualizarFactura = $conexion->prepare("UPDATE facturas SET estado_factura = 'Cancelado' WHERE id_factura = ? AND estado_factura = 'Pagado'");
-    $actualizarFactura->bind_param('i', $idFactura);
-    $actualizarFactura->execute();
-    $facturaActualizada = $actualizarFactura->affected_rows === 1;
-    $actualizarFactura->close();
-    if (!$facturaActualizada) {
-        throw new DomainException('La factura cambió de estado durante la cancelación; no se aplicaron cambios.');
-    }
-
-    // El registro del historial va dentro de la transacción: cancelación y registro se confirman juntos.
-    registrarAccion($conexion, 'Facturas', 'Cancelar', 'Motivo: ' . $motivo . '. ' . 'Factura #' . $idFactura . ' cancelada; se repuso el inventario.', true);
-    $conexion->commit();
-    $transaccionIniciada = false;
-    $cancelacionExitosa = true;
-    $mensajeResultado = 'Factura cancelada. Se repuso el inventario.';
-} catch (DomainException $e) {
-    if ($transaccionIniciada) {
-        try {
-            $conexion->rollback();
-        } catch (Throwable $errorRollback) {
-            registrarErrorServidor('cancelar_factura_rollback', $errorRollback);
-        }
-    }
-    $mensajeResultado = $e->getMessage();
+    $servicioFacturas->cancelarFactura($idFactura, $motivo);
+    $redirigirConResultado($idFactura, true, 'Factura cancelada. Se repuso el inventario.');
+} catch (ExcepcionDominio $e) {
+    $redirigirConResultado($idFactura, false, $e->getMessage());
 } catch (Throwable $e) {
-    if ($transaccionIniciada) {
-        try {
-            $conexion->rollback();
-        } catch (Throwable $errorRollback) {
-            registrarErrorServidor('cancelar_factura_rollback', $errorRollback);
-        }
+    if (method_exists(ManejadorErrores::class, 'registrar')) {
+        ManejadorErrores::registrar('cancelar_factura', $e);
+    } elseif (function_exists('registrarErrorServidor')) {
+        registrarErrorServidor('cancelar_factura', $e);
     }
-    registrarErrorServidor('cancelar_factura', $e);
-    $mensajeResultado = 'No se pudo cancelar la factura. No se aplicaron cambios; inténtalo de nuevo.';
+    $redirigirConResultado($idFactura, false, 'No se pudo cancelar la factura. No se aplicaron cambios; inténtalo de nuevo.');
 }
-
-if (sesionDisponible()) {
-    $_SESSION['resultado_cancelacion_factura'] = [
-        'id' => $idFactura,
-        'exito' => $cancelacionExitosa,
-        'mensaje' => $mensajeResultado,
-    ];
-}
-
-header('Location: imprimir_factura.php?id=' . $idFactura, true, 303);
-exit;
