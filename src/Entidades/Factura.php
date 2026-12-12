@@ -1,15 +1,12 @@
 <?php
+// Entidad Factura con sus líneas de detalle, cálculo de totales y regla de cancelación.
+
 declare(strict_types=1);
 
 namespace LaUnica\Entidades;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use LaUnica\Core\Formateador;
 
-/**
- * Representa una factura de venta junto con la copia histórica del cliente y sus líneas.
- */
 final class Factura
 {
     public const ESTADO_PAGADO = 'Pagado';
@@ -20,13 +17,8 @@ final class Factura
     private string $nombreCliente;
     private string $estado;
     private ?string $fechaFactura;
-
-    /** @var DetalleFactura[] */
     private array $detalles;
 
-    /**
-     * @param DetalleFactura[] $detalles
-     */
     public function __construct(
         ?int $idFactura,
         int $idCliente,
@@ -77,9 +69,6 @@ final class Factura
         $this->detalles[] = $detalle;
     }
 
-    /**
-     * @return DetalleFactura[]
-     */
     public function detalles(): array
     {
         return $this->detalles;
@@ -90,22 +79,13 @@ final class Factura
         return $this->estado === self::ESTADO_PAGADO;
     }
 
-    /**
-     * Regla de dominio: solo se cancela una factura Pagado del mismo día en America/Bogota.
-     */
     public function esCancelableHoy(): bool
     {
         if (!$this->estaPagada() || $this->fechaFactura === null) {
             return false;
         }
 
-        if (class_exists(Formateador::class)) {
-            return Formateador::esFechaDeHoy($this->fechaFactura);
-        }
-
-        $hoyBogota = (new DateTimeImmutable('now', new DateTimeZone('America/Bogota')))->format('Y-m-d');
-
-        return substr($this->fechaFactura, 0, 10) === $hoyBogota;
+        return Formateador::esFechaDeHoy($this->fechaFactura);
     }
 
     public function calcularTotal(): float
@@ -128,29 +108,29 @@ final class Factura
         return $unidades;
     }
 
-    /**
-     * @param array<string, mixed> $fila
-     * @param DetalleFactura[] $detalles
-     */
     public static function desdeFila(array $fila, array $detalles = []): self
     {
+        $idFactura = isset($fila['id_factura']) ? (int)$fila['id_factura'] : null;
         $nombreCliente = (string)($fila['nombre_cliente'] ?? $fila['cliente'] ?? '');
+        $fecha = isset($fila['fecha_factura']) ? (string)$fila['fecha_factura'] : null;
 
         return new self(
-            isset($fila['id_factura']) ? (int)$fila['id_factura'] : null,
+            $idFactura,
             (int)$fila['id_cliente'],
             $nombreCliente,
             (string)$fila['estado_factura'],
-            isset($fila['fecha_factura']) ? (string)$fila['fecha_factura'] : null,
+            $fecha,
             $detalles
         );
     }
 
-    /**
-     * @return array{id_factura: ?int, id_cliente: int, nombre_cliente: string, estado_factura: string, fecha_factura: ?string, total_factura: float, detalles: array<int, array<string, mixed>>}
-     */
     public function aArreglo(): array
     {
+        $detallesArreglo = [];
+        foreach ($this->detalles as $detalle) {
+            $detallesArreglo[] = $detalle->aArreglo();
+        }
+
         return [
             'id_factura' => $this->idFactura,
             'id_cliente' => $this->idCliente,
@@ -158,10 +138,7 @@ final class Factura
             'estado_factura' => $this->estado,
             'fecha_factura' => $this->fechaFactura,
             'total_factura' => $this->calcularTotal(),
-            'detalles' => array_map(
-                static fn (DetalleFactura $detalle): array => $detalle->aArreglo(),
-                $this->detalles
-            ),
+            'detalles' => $detallesArreglo,
         ];
     }
 }

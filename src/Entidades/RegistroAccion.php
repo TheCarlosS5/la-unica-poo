@@ -1,11 +1,10 @@
 <?php
+// Entidad RegistroAccion que representa una fila de la tabla log_acciones.
+
 declare(strict_types=1);
 
 namespace LaUnica\Entidades;
 
-/**
- * Representa un registro de auditoría en la tabla log_acciones.
- */
 final class RegistroAccion
 {
     private ?int $idLog;
@@ -53,13 +52,12 @@ final class RegistroAccion
         return $this->descripcion;
     }
 
-    /**
-     * @param array<string, mixed> $fila
-     */
     public static function desdeFila(array $fila): self
     {
+        $idLog = isset($fila['id_log']) ? (int)$fila['id_log'] : null;
+
         return new self(
-            isset($fila['id_log']) ? (int)$fila['id_log'] : null,
+            $idLog,
             (string)$fila['fecha'],
             (string)$fila['modulo'],
             (string)$fila['accion'],
@@ -67,9 +65,6 @@ final class RegistroAccion
         );
     }
 
-    /**
-     * @return array{id_log: ?int, fecha: string, modulo: string, accion: string, descripcion: string}
-     */
     public function aArreglo(): array
     {
         return [

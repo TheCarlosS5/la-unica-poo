@@ -1,11 +1,10 @@
 <?php
+// Constantes globales, zona horaria y URL base de la aplicación.
+
 declare(strict_types=1);
 
 namespace LaUnica\Core;
 
-/**
- * Constantes globales de entorno, zona horaria y cálculo de URL base sin dependencias de BD.
- */
 final class Entorno
 {
     public const ZONA_HORARIA = 'America/Bogota';
@@ -13,22 +12,21 @@ final class Entorno
     public const ENTERO_MAXIMO = 2147483647;
     public const RUTA_LOG_ERRORES = __DIR__ . '/../../logs/errores.log';
 
-    /**
-     * Configura la zona horaria oficial de la aplicación.
-     */
     public static function inicializar(): void
     {
         date_default_timezone_set(self::ZONA_HORARIA);
     }
 
-    /**
-     * Determina la ruta base pública de la aplicación a partir de SCRIPT_NAME.
-     */
     public static function baseUrl(): string
     {
-        $scriptDir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/')));
-        $base = preg_replace('#/php/[^/]+$#', '', $scriptDir);
+        $scriptName = $_SERVER['SCRIPT_NAME'] ?? '/';
+        $carpetaScript = str_replace('\\', '/', dirname((string)$scriptName));
+        $posicionPhp = strpos($carpetaScript, '/php/');
 
-        return rtrim((string)$base, '/.');
+        if ($posicionPhp !== false) {
+            $carpetaScript = substr($carpetaScript, 0, $posicionPhp);
+        }
+
+        return rtrim($carpetaScript, '/.');
     }
 }

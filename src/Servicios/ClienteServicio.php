@@ -1,4 +1,6 @@
 <?php
+// Reglas de negocio, validaciones y auditoría del módulo de clientes.
+
 declare(strict_types=1);
 
 namespace LaUnica\Servicios;
@@ -13,36 +15,40 @@ use LaUnica\Repositorios\ClienteRepositorioInterface;
 use mysqli_sql_exception;
 use RuntimeException;
 
-/**
- * Orquesta las reglas de negocio, validaciones y auditoría del módulo de clientes (DIP).
- */
 final class ClienteServicio
 {
     private const LONGITUD_MAXIMA_NOMBRE = 100;
     private const CODIGO_DUPLICADO_MYSQL = 1062;
     private const CODIGO_FK_MYSQL = 1451;
 
+    private ClienteRepositorioInterface $clientes;
+    private AuditoriaRepositorioInterface $auditoria;
+    private ?Paginador $paginador;
+
     public function __construct(
-        private readonly ClienteRepositorioInterface $clientes,
-        private readonly AuditoriaRepositorioInterface $auditoria,
-        private readonly ?Paginador $paginador = null
+        ClienteRepositorioInterface $clientes,
+        AuditoriaRepositorioInterface $auditoria,
+        ?Paginador $paginador = null
     ) {
+        $this->clientes = $clientes;
+        $this->auditoria = $auditoria;
+        $this->paginador = $paginador;
     }
 
-    /**
-     * @return array{filas: Cliente[], total: int, pagina: int, paginas: int}
-     */
     public function listarPaginado(string $buscar = '', int $pagina = 1): array
     {
         $termino = trim($buscar);
         if (Validador::longitud($termino) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion('La búsqueda admite hasta 100 caracteres.', 'buscar');
         }
+
         if ($this->paginador === null) {
             throw new RuntimeException('El paginador es requerido para consultar clientes paginados.');
         }
 
-        return $this->clientes->buscarPaginado($this->paginador, $termino, max(1, $pagina));
+        $paginaValida = $pagina < 1 ? 1 : $pagina;
+
+        return $this->clientes->buscarPaginado($this->paginador, $termino, $paginaValida);
     }
 
     public function obtener(int $id): ?Cliente
@@ -71,6 +77,7 @@ final class ClienteServicio
                 'nombre'
             );
         }
+
         if (Validador::longitud($nombreLimpio) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion('El nombre admite hasta 100 caracteres.', 'nombre');
         }

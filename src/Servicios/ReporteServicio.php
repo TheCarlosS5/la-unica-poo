@@ -1,4 +1,6 @@
 <?php
+// Consultas, totales y metadatos del módulo de reportes.
+
 declare(strict_types=1);
 
 namespace LaUnica\Servicios;
@@ -8,12 +10,8 @@ use LaUnica\Core\Entorno;
 use LaUnica\Core\Validador;
 use LaUnica\Repositorios\ReporteRepositorioInterface;
 
-/**
- * Orquesta consultas, agregaciones, validaciones y metadatos del módulo de reportes (DIP).
- */
 final class ReporteServicio
 {
-    /** @var array<string, string> */
     public const VISTAS_VENTAS = [
         'factura' => 'Factura',
         'dia' => 'Día',
@@ -22,16 +20,14 @@ final class ReporteServicio
         'anio' => 'Año',
     ];
 
-    public function __construct(private ReporteRepositorioInterface $reportes)
+    private ReporteRepositorioInterface $reportes;
+
+    public function __construct(ReporteRepositorioInterface $reportes)
     {
+        $this->reportes = $reportes;
     }
 
-    /**
-     * Devuelve los metadatos de los reportes auxiliares y sus rutas de compatibilidad.
-     *
-     * @return array<string, array<string, mixed>>
-     */
-    public function catalogo(): array
+    public static function definicionesCatalogo(): array
     {
         return [
             'clientes' => [
@@ -142,32 +138,24 @@ final class ReporteServicio
         ];
     }
 
-    /**
-     * @return array<string, mixed>|null
-     */
+    public function catalogo(): array
+    {
+        return self::definicionesCatalogo();
+    }
+
     public function obtenerDefinicion(string $clave): ?array
     {
         $catalogo = $this->catalogo();
+        if (!isset($catalogo[$clave])) {
+            return null;
+        }
 
-        return $catalogo[$clave] ?? null;
+        return $catalogo[$clave];
     }
 
-    /**
-     * Calcula los indicadores diarios de ventas, unidades vendidas y estado de inventario.
-     *
-     * @return array{
-     *     ventas_hoy: int,
-     *     total_hoy: float,
-     *     unidades_hoy: int,
-     *     productos_hoy: int,
-     *     agotados: int,
-     *     bajos: int,
-     *     stock_bajo: int
-     * }
-     */
     public function obtenerResumenDelDia(string $hoy): array
     {
-        if (!self::esFechaValida($hoy)) {
+        if (!Validador::fecha($hoy)) {
             throw new InvalidArgumentException('Ingresa una fecha válida.');
         }
 
@@ -184,44 +172,38 @@ final class ReporteServicio
             }
         }
 
-        $unidadesHoy = (int)array_sum(array_column($productosHoy, 'unidades_vendidas'));
+        $unidadesHoy = 0;
+        foreach ($productosHoy as $producto) {
+            $unidadesHoy += (int)($producto['unidades_vendidas'] ?? 0);
+        }
+
         $umbral = self::umbralStockBajo();
-        ['agotados' => $agotados, 'bajos' => $bajos] = self::contarAlertasStock($existencias, $umbral);
+        $alertas = $this->contarAlertasStock($existencias, $umbral);
 
         return [
             'ventas_hoy' => $ventasHoy,
             'total_hoy' => $totalHoy,
             'unidades_hoy' => $unidadesHoy,
             'productos_hoy' => count($productosHoy),
-            'agotados' => $agotados,
-            'bajos' => $bajos,
+            'agotados' => $alertas['agotados'],
+            'bajos' => $alertas['bajos'],
             'stock_bajo' => $umbral,
         ];
     }
 
-    /**
-     * Consulta ventas por factura o agrupadas por período y calcula los totales del rango.
-     *
-     * @return array{
-     *     filas: array<int, array<string, mixed>>,
-     *     ventas: int,
-     *     total_vendido: float,
-     *     promedio: float,
-     *     canceladas: int,
-     *     total_cancelado: float
-     * }
-     */
     public function consultarVentas(string $desde, string $hasta, string $ver): array
     {
-        self::validarRangoFechas($desde, $hasta);
+        $this->validarRangoFechas($desde, $hasta);
 
         if (!isset(self::VISTAS_VENTAS[$ver])) {
             throw new InvalidArgumentException('La opción "Ver por" no es válida.');
         }
 
-        $filas = $ver === 'factura'
-            ? $this->reportes->ventasPorFecha($desde, $hasta)
-            : $this->reportes->ventasPorPeriodo($desde, $hasta, $ver);
+        if ($ver === 'factura') {
+            $filas = $this->reportes->ventasPorFecha($desde, $hasta);
+        } else {
+            $filas = $this->reportes->ventasPorPeriodo($desde, $hasta, $ver);
+        }
 
         $ventas = 0;
         $totalVendido = 0.0;
@@ -245,33 +227,33 @@ final class ReporteServicio
             }
         }
 
+        $promedio = 0.0;
+        if ($ventas > 0) {
+            $promedio = $totalVendido / $ventas;
+        }
+
         return [
             'filas' => $filas,
             'ventas' => $ventas,
             'total_vendido' => $totalVendido,
-            'promedio' => $ventas > 0 ? $totalVendido / $ventas : 0.0,
+            'promedio' => $promedio,
             'canceladas' => $canceladas,
             'total_cancelado' => $totalCancelado,
         ];
     }
 
-    /**
-     * Consulta unidades vendidas por producto en un rango y totaliza unidades e importe.
-     *
-     * @return array{
-     *     filas: array<int, array<string, mixed>>,
-     *     total_unidades: int,
-     *     total_vendido: float,
-     *     total_productos: int
-     * }
-     */
     public function consultarUnidadesVendidas(string $desde, string $hasta): array
     {
-        self::validarRangoFechas($desde, $hasta);
+        $this->validarRangoFechas($desde, $hasta);
 
         $productos = $this->reportes->unidadesVendidas($desde, $hasta);
-        $totalUnidades = (int)array_sum(array_column($productos, 'unidades_vendidas'));
-        $totalVendido = (float)array_sum(array_map('floatval', array_column($productos, 'total_vendido')));
+        $totalUnidades = 0;
+        $totalVendido = 0.0;
+
+        foreach ($productos as $producto) {
+            $totalUnidades += (int)($producto['unidades_vendidas'] ?? 0);
+            $totalVendido += (float)($producto['total_vendido'] ?? 0);
+        }
 
         return [
             'filas' => $productos,
@@ -281,44 +263,29 @@ final class ReporteServicio
         ];
     }
 
-    /**
-     * Consulta existencias ordenadas ascendentemente y calcula alertas e inventario valorizado.
-     *
-     * @return array{
-     *     filas: array<int, array<string, mixed>>,
-     *     agotados: int,
-     *     bajos: int,
-     *     total_productos: int,
-     *     valor_inventario: float,
-     *     stock_bajo: int
-     * }
-     */
     public function consultarExistencias(): array
     {
         $productos = $this->reportes->existencias();
         $umbral = self::umbralStockBajo();
-        ['agotados' => $agotados, 'bajos' => $bajos] = self::contarAlertasStock($productos, $umbral);
+        $alertas = $this->contarAlertasStock($productos, $umbral);
 
         $valorInventario = 0.0;
         foreach ($productos as $producto) {
-            $valorInventario += (int)($producto['stock'] ?? 0) * (float)($producto['precio_unitario'] ?? 0);
+            $stock = (int)($producto['stock'] ?? 0);
+            $precio = (float)($producto['precio_unitario'] ?? 0);
+            $valorInventario += $stock * $precio;
         }
 
         return [
             'filas' => $productos,
-            'agotados' => $agotados,
-            'bajos' => $bajos,
+            'agotados' => $alertas['agotados'],
+            'bajos' => $alertas['bajos'],
             'total_productos' => count($productos),
             'valor_inventario' => $valorInventario,
             'stock_bajo' => $umbral,
         ];
     }
 
-    /**
-     * Valida la clave del catálogo y devuelve las filas del reporte auxiliar.
-     *
-     * @return array<int, array<string, mixed>>
-     */
     public function consultarReporteCatalogo(string $clave): array
     {
         if ($this->obtenerDefinicion($clave) === null) {
@@ -328,14 +295,21 @@ final class ReporteServicio
         return $this->reportes->consultarReporteCatalogo($clave);
     }
 
-    /**
-     * Formatea la fecha inicial de un período agrupado en una etiqueta legible en español.
-     */
     public function etiquetaPeriodo(string $inicio, string $ver): string
     {
         $meses = [
-            1 => 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-            'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+            1 => 'Enero',
+            2 => 'Febrero',
+            3 => 'Marzo',
+            4 => 'Abril',
+            5 => 'Mayo',
+            6 => 'Junio',
+            7 => 'Julio',
+            8 => 'Agosto',
+            9 => 'Septiembre',
+            10 => 'Octubre',
+            11 => 'Noviembre',
+            12 => 'Diciembre',
         ];
         $dias = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
@@ -345,18 +319,21 @@ final class ReporteServicio
         }
 
         if ($ver === 'semana') {
-            return date('d/m', $fecha) . ' al ' . date('d/m/Y', strtotime('+6 days', $fecha));
+            $finSemana = strtotime('+6 days', $fecha);
+            return date('d/m', $fecha) . ' al ' . date('d/m/Y', $finSemana);
         }
 
         if ($ver === 'mes') {
-            return $meses[(int)date('n', $fecha)] . ' ' . date('Y', $fecha);
+            $numeroMes = (int)date('n', $fecha);
+            return $meses[$numeroMes] . ' ' . date('Y', $fecha);
         }
 
         if ($ver === 'anio') {
             return date('Y', $fecha);
         }
 
-        return $dias[(int)date('w', $fecha)] . ' ' . date('d/m/Y', $fecha);
+        $numeroDia = (int)date('w', $fecha);
+        return $dias[$numeroDia] . ' ' . date('d/m/Y', $fecha);
     }
 
     public static function umbralStockBajo(): int
@@ -364,9 +341,9 @@ final class ReporteServicio
         return Entorno::STOCK_BAJO;
     }
 
-    private static function validarRangoFechas(string $desde, string $hasta): void
+    private function validarRangoFechas(string $desde, string $hasta): void
     {
-        if (!self::esFechaValida($desde) || !self::esFechaValida($hasta)) {
+        if (!Validador::fecha($desde) || !Validador::fecha($hasta)) {
             throw new InvalidArgumentException('Ingresa fechas válidas.');
         }
 
@@ -375,16 +352,7 @@ final class ReporteServicio
         }
     }
 
-    private static function esFechaValida(string $valor): bool
-    {
-        return Validador::fecha($valor);
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $productos
-     * @return array{agotados: int, bajos: int}
-     */
-    private static function contarAlertasStock(array $productos, int $umbral): array
+    private function contarAlertasStock(array $productos, int $umbral): array
     {
         $agotados = 0;
         $bajos = 0;
@@ -398,6 +366,9 @@ final class ReporteServicio
             }
         }
 
-        return ['agotados' => $agotados, 'bajos' => $bajos];
+        return [
+            'agotados' => $agotados,
+            'bajos' => $bajos,
+        ];
     }
 }

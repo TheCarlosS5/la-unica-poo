@@ -1,4 +1,6 @@
 <?php
+// Consulta del historial de acciones y del archivo local de errores.
+
 declare(strict_types=1);
 
 namespace LaUnica\Servicios;
@@ -6,27 +8,20 @@ namespace LaUnica\Servicios;
 use InvalidArgumentException;
 use LaUnica\Core\Entorno;
 use LaUnica\Core\Validador;
-use LaUnica\Entidades\RegistroAccion;
 use LaUnica\Repositorios\AuditoriaRepositorioInterface;
 use RuntimeException;
 
-/**
- * Consulta del historial de acciones (SQL mediante interfaz) y del log técnico de errores (sin SQL).
- */
 final class HistorialServicio
 {
-    /** @var array<int, string> */
     public const MODULOS_VALIDOS = ['Clientes', 'Productos', 'Facturas'];
 
-    public function __construct(private ?AuditoriaRepositorioInterface $auditoria = null)
+    private ?AuditoriaRepositorioInterface $auditoria;
+
+    public function __construct(?AuditoriaRepositorioInterface $auditoria = null)
     {
+        $this->auditoria = $auditoria;
     }
 
-    /**
-     * Consulta acciones auditadas validando fechas y módulo permitido.
-     *
-     * @return RegistroAccion[]
-     */
     public function consultarAcciones(string $desde, string $hasta, string $modulo = ''): array
     {
         $this->validarRangoFechas($desde, $hasta);
@@ -42,11 +37,6 @@ final class HistorialServicio
         return $this->auditoria->consultar($desde, $hasta, $modulo);
     }
 
-    /**
-     * Lee errores técnicos desde archivo JSON sin requerir conexión a MySQL (más recientes primero).
-     *
-     * @return array<int, array<string, mixed>>
-     */
     public function consultarErroresArchivo(string $desde, string $hasta, ?string $rutaLog = null): array
     {
         $this->validarRangoFechas($desde, $hasta);

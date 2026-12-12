@@ -1,23 +1,21 @@
 <?php
+// Carga y valida los datos de conexión a MySQL/MariaDB.
+
 declare(strict_types=1);
 
 namespace LaUnica\Core;
 
 use RuntimeException;
 
-/**
- * Carga y valida los parámetros de conexión a MySQL/MariaDB.
- * Prioriza las variables de entorno DB_* sobre el archivo privado conexion.local.php.
- */
 final class ConfiguracionBD
 {
     private const RUTA_LOCAL_DEFECTO = __DIR__ . '/../../php/config/conexion.local.php';
 
-    private readonly string $host;
-    private readonly int $puerto;
-    private readonly string $baseDatos;
-    private readonly string $usuario;
-    private readonly string $contrasena;
+    private string $host;
+    private int $puerto;
+    private string $baseDatos;
+    private string $usuario;
+    private string $contrasena;
 
     public function __construct(
         string $host,
@@ -30,10 +28,8 @@ final class ConfiguracionBD
             throw new RuntimeException('Puerto de base de datos no válido.');
         }
 
-        foreach ([$host, $baseDatos, $usuario] as $valorObligatorio) {
-            if (trim($valorObligatorio) === '') {
-                throw new RuntimeException('Valor de configuración no válido.');
-            }
+        if (trim($host) === '' || trim($baseDatos) === '' || trim($usuario) === '') {
+            throw new RuntimeException('Valor de configuración no válido.');
         }
 
         $this->host = $host;
@@ -43,34 +39,26 @@ final class ConfiguracionBD
         $this->contrasena = $contrasena;
     }
 
-    /**
-     * Construye la configuración leyendo primero variables DB_* y luego conexion.local.php.
-     */
     public static function cargar(?string $rutaLocal = null): self
     {
         $ruta = $rutaLocal ?? self::RUTA_LOCAL_DEFECTO;
-        $local = is_file($ruta) ? require $ruta : [];
+        $local = [];
 
-        if (!is_array($local)) {
-            throw new RuntimeException('La configuración local debe devolver un arreglo.');
+        if (is_file($ruta)) {
+            $local = require $ruta;
+            if (!is_array($local)) {
+                throw new RuntimeException('La configuración local debe devolver un arreglo.');
+            }
         }
 
-        $mapa = [
-            'host' => ['DB_HOST', '127.0.0.1'],
-            'puerto' => ['DB_PORT', 3306],
-            'base_datos' => ['DB_DATABASE', 'la_unica'],
-            'usuario' => ['DB_USERNAME', 'root'],
-            'contrasena' => ['DB_PASSWORD', ''],
-        ];
-
-        $config = [];
-        foreach ($mapa as $clave => [$variable, $predeterminado]) {
-            $valorEntorno = getenv($variable);
-            $config[$clave] = $valorEntorno !== false ? $valorEntorno : ($local[$clave] ?? $predeterminado);
-        }
+        $host = self::leerValor('DB_HOST', $local, 'host', '127.0.0.1');
+        $puertoCrudo = self::leerValor('DB_PORT', $local, 'puerto', 3306);
+        $baseDatos = self::leerValor('DB_DATABASE', $local, 'base_datos', 'la_unica');
+        $usuario = self::leerValor('DB_USERNAME', $local, 'usuario', 'root');
+        $contrasena = self::leerValor('DB_PASSWORD', $local, 'contrasena', '');
 
         $puerto = filter_var(
-            $config['puerto'],
+            $puertoCrudo,
             FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1, 'max_range' => 65535]]
         );
@@ -79,19 +67,11 @@ final class ConfiguracionBD
             throw new RuntimeException('Puerto de base de datos no válido.');
         }
 
-        foreach (['host', 'base_datos', 'usuario', 'contrasena'] as $clave) {
-            if (!is_string($config[$clave])) {
-                throw new RuntimeException('Valor de configuración no válido.');
-            }
+        if (!is_string($host) || !is_string($baseDatos) || !is_string($usuario) || !is_string($contrasena)) {
+            throw new RuntimeException('Valor de configuración no válido.');
         }
 
-        return new self(
-            $config['host'],
-            $puerto,
-            $config['base_datos'],
-            $config['usuario'],
-            $config['contrasena']
-        );
+        return new self($host, (int)$puerto, $baseDatos, $usuario, $contrasena);
     }
 
     public function host(): string
@@ -117,5 +97,19 @@ final class ConfiguracionBD
     public function contrasena(): string
     {
         return $this->contrasena;
+    }
+
+    private static function leerValor(string $variableEntorno, array $local, string $clave, mixed $defecto): mixed
+    {
+        $valorEntorno = getenv($variableEntorno);
+        if ($valorEntorno !== false) {
+            return $valorEntorno;
+        }
+
+        if (array_key_exists($clave, $local)) {
+            return $local[$clave];
+        }
+
+        return $defecto;
     }
 }
