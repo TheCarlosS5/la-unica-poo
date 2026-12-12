@@ -1,5 +1,5 @@
 <?php
-/** Inicializa el autoloader PSR-4, el entorno seguro y, salvo SIN_BASE_DE_DATOS, la conexión POO de la página. */
+// Inicializa el autoloader, entorno seguro y la conexión a MySQL para cada página.
 
 declare(strict_types=1);
 
@@ -22,7 +22,8 @@ $conexion = null;
 
 if (!defined('SIN_BASE_DE_DATOS')) {
     try {
-        $bd = new ConexionBD(ConfiguracionBD::cargar());
+        $config = ConfiguracionBD::cargar();
+        $bd = new ConexionBD($config);
         $conexion = $bd->obtenerMysqli();
     } catch (Throwable $error) {
         ManejadorErrores::registrar('conexion_mysql', $error);

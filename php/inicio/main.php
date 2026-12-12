@@ -1,13 +1,5 @@
 <?php
-/**
- * Archivo: php/inicio/main.php
- * Módulo: Inicio.
- * Propósito: mostrar el panel de entrada y los accesos a clientes, productos, facturas, reportes, historial
- * y sobre nosotros.
- * Funcionamiento: carga la conexión y utilidades compartidas, fija el título y sección activa,
- * incluye menu.php, presenta tarjetas con enlaces a cada módulo y termina con pie.php.
- * Punto clave: esta página es el destino de main.php y no ejecuta operaciones de escritura.
- */
+// Panel principal de inicio con accesos a los módulos del sistema.
 
 declare(strict_types=1);
 

@@ -1,10 +1,5 @@
 <?php
-/**
- * Archivo: ventas.php
- * Módulo: Reportes — ventas.
- * Propósito: responder cuánto se vendió en un rango de fechas, ya sea factura por factura (cierre de
- * caja) o agrupado por día, semana, mes o año (tendencia).
- */
+// Reporte de ventas por factura o agrupado por día, semana, mes o año.
 
 declare(strict_types=1);
 
@@ -21,9 +16,9 @@ $titulo = 'Ventas';
 $seccionActiva = 'reportes';
 $vistas = ReporteServicio::VISTAS_VENTAS;
 $hoy = date('Y-m-d');
-$desde = Validador::leerTexto($_GET + ['desde' => $hoy], 'desde');
-$hasta = Validador::leerTexto($_GET + ['hasta' => $hoy], 'hasta');
-$ver = Validador::leerTexto($_GET + ['ver' => 'factura'], 'ver');
+$desde = Validador::leerTexto($_GET, 'desde', $hoy);
+$hasta = Validador::leerTexto($_GET, 'hasta', $hoy);
+$ver = Validador::leerTexto($_GET, 'ver', 'factura');
 $errorFiltro = '';
 $errorLectura = false;
 $servicioReportes = null;

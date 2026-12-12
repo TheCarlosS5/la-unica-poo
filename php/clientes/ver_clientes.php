@@ -1,16 +1,8 @@
 <?php
-/**
- * Archivo: ver_clientes.php
- * Módulo: Clientes — consulta.
- * Propósito: listar, buscar y ofrecer acciones para los clientes registrados delegando en ClienteServicio.
- * Puntos clave: usa entidades Cliente, Paginador POO y escape seguro con Formateador.
- * La baja solo se ofrece cuando el cliente puede eliminarse y usa POST con token CSRF.
- */
+// Listado y búsqueda paginada de clientes.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Paginador;
@@ -37,11 +29,10 @@ $errorLectura = false;
 $paginacion = null;
 
 try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
     $servicioClientes = new ClienteServicio(
-        new ClienteRepositorio($conexionBd),
-        new AuditoriaRepositorio($conexionBd),
-        new Paginador($conexionBd)
+        new ClienteRepositorio($bd),
+        new AuditoriaRepositorio($bd),
+        new Paginador($bd)
     );
     $paginacion = $servicioClientes->listarPaginado($terminoBusqueda, $paginaSolicitada);
     $clientes = $paginacion['filas'];

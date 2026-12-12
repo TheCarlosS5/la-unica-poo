@@ -1,9 +1,5 @@
 <?php
-/**
- * Archivo: reporte_individual.php
- * Módulo: Reportes — plantilla individual reutilizable.
- * Propósito: renderizar los reportes auxiliares del catálogo sin duplicar estructura HTML.
- */
+// Plantilla reutilizable para mostrar los reportes auxiliares del catálogo.
 
 declare(strict_types=1);
 
@@ -107,10 +103,17 @@ require __DIR__ . '/acciones_impresion.php';
                                     <?php elseif ($columna['tipo'] === 'entero'): ?>
                                         <?= number_format((int)$valor, 0, ',', '.') ?>
                                     <?php elseif ($columna['tipo'] === 'fecha'): ?>
-                                        <?php try { $fechaReporte = (new DateTimeImmutable((string)$valor))->format('d/m/Y H:i'); } catch (Throwable $e) { $fechaReporte = 'Sin fecha disponible'; } ?>
-                                        <span class="celda-fecha"><?= Formateador::escapar($fechaReporte) ?></span>
+                                        <span class="celda-fecha"><?= Formateador::escapar(Formateador::fechaHora($valor, 'Sin fecha disponible')) ?></span>
                                     <?php elseif ($columna['tipo'] === 'estado'): ?>
-                                        <span class="estado-factura <?= strtolower(Formateador::escapar($valor)) ?>"><span aria-hidden="true"><?= ['Pagado' => '✓', 'Cancelado' => '×'][$valor] ?? '' ?></span> <?= Formateador::escapar($valor) ?></span>
+                                        <?php
+                                        $simboloEstado = '';
+                                        if ($valor === 'Pagado') {
+                                            $simboloEstado = '✓';
+                                        } elseif ($valor === 'Cancelado') {
+                                            $simboloEstado = '×';
+                                        }
+                                        ?>
+                                        <span class="estado-factura <?= strtolower(Formateador::escapar($valor)) ?>"><span aria-hidden="true"><?= $simboloEstado ?></span> <?= Formateador::escapar($valor) ?></span>
                                     <?php else: ?>
                                         <?= Formateador::escapar($valor) ?>
                                     <?php endif; ?>

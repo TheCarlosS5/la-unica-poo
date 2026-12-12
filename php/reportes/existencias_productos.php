@@ -1,9 +1,5 @@
 <?php
-/**
- * Archivo: existencias_productos.php
- * Módulo: Reportes — existencias de productos.
- * Propósito: mostrar qué productos están agotados o con pocas unidades para saber qué pedir.
- */
+// Reporte de existencias de productos ordenado de menor a mayor stock.
 
 declare(strict_types=1);
 
