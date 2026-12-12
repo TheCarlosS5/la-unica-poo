@@ -1,15 +1,8 @@
 <?php
-/**
- * Archivo: imprimir_factura.php
- * Módulo: Facturas — consulta y comprobante.
- * Propósito: presentar el detalle de una factura y su vista imprimible delegando en FacturaServicio.
- * Puntos clave: usa la entidad Factura con sus DetalleFactura históricos y conserva CSRF para cancelar.
- */
+// Vista de detalle e impresión de una factura específica.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -47,13 +40,12 @@ if ($idFactura === null) {
     $mensajeError = 'El identificador de factura no es válido.';
 } else {
     try {
-        $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
         $servicioFacturas = new FacturaServicio(
-            $conexionBd,
-            new FacturaRepositorio($conexionBd),
-            new ClienteRepositorio($conexionBd),
-            new ProductoRepositorio($conexionBd),
-            new AuditoriaRepositorio($conexionBd)
+            $bd,
+            new FacturaRepositorio($bd),
+            new ClienteRepositorio($bd),
+            new ProductoRepositorio($bd),
+            new AuditoriaRepositorio($bd)
         );
         $factura = $servicioFacturas->obtenerComprobante($idFactura);
 
@@ -125,16 +117,8 @@ require __DIR__ . '/../includes/menu.php';
 <?php if ($factura !== null): ?>
     <?php
     $fechaCruda = $factura->fechaFactura();
-    $hayFechaFactura = $fechaCruda !== null && trim($fechaCruda) !== '';
-    $fechaFactura = 'Sin fecha registrada';
-    if ($hayFechaFactura) {
-        try {
-            $fechaFactura = (new DateTimeImmutable($fechaCruda))->format('d/m/Y H:i');
-        } catch (Throwable) {
-            $fechaFactura = $fechaCruda;
-            $hayFechaFactura = false;
-        }
-    }
+    $fechaFactura = Formateador::fechaHora($fechaCruda);
+    $hayFechaFactura = $fechaFactura !== 'Sin fecha registrada' && $fechaFactura !== $fechaCruda;
     ?>
     <article class="comprobante-factura" aria-labelledby="titulo-comprobante">
         <header class="comprobante-cabecera">

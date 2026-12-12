@@ -1,4 +1,6 @@
 <?php
+// Repositorio SQL para operaciones CRUD y consultas de clientes.
+
 declare(strict_types=1);
 
 namespace LaUnica\Repositorios;
@@ -6,29 +8,24 @@ namespace LaUnica\Repositorios;
 use LaUnica\Core\Paginador;
 use LaUnica\Entidades\Cliente;
 
-/**
- * Persistencia SQL preparada para clientes.
- */
 final class ClienteRepositorio extends RepositorioBase implements ClienteRepositorioInterface
 {
     public function buscarPorId(int $id): ?Cliente
     {
-        $fila = $this->consultarUno(
-            'SELECT c.id_cliente, c.nombre, c.fecha_registro, COUNT(f.id_factura) AS total_facturas '
+        $sql = 'SELECT c.id_cliente, c.nombre, c.fecha_registro, COUNT(f.id_factura) AS total_facturas '
             . 'FROM clientes c '
             . 'LEFT JOIN facturas f ON f.id_cliente = c.id_cliente '
             . 'WHERE c.id_cliente = ? '
-            . 'GROUP BY c.id_cliente, c.nombre, c.fecha_registro',
-            'i',
-            [$id]
-        );
+            . 'GROUP BY c.id_cliente, c.nombre, c.fecha_registro';
 
-        return $fila !== null ? Cliente::desdeFila($fila) : null;
+        $fila = $this->consultarUno($sql, 'i', [$id]);
+        if ($fila === null) {
+            return null;
+        }
+
+        return Cliente::desdeFila($fila);
     }
 
-    /**
-     * @return array<string, mixed>|null
-     */
     public function buscarParaBloqueo(int $id): ?array
     {
         return $this->consultarUno(
@@ -38,24 +35,20 @@ final class ClienteRepositorio extends RepositorioBase implements ClienteReposit
         );
     }
 
-    /**
-     * @return Cliente[]
-     */
     public function listarTodosParaSelector(): array
     {
         $filas = $this->consultarTodos(
             'SELECT id_cliente, nombre FROM clientes ORDER BY nombre, id_cliente'
         );
 
-        return array_map(
-            static fn (array $fila): Cliente => Cliente::desdeFila($fila),
-            $filas
-        );
+        $clientes = [];
+        foreach ($filas as $fila) {
+            $clientes[] = Cliente::desdeFila($fila);
+        }
+
+        return $clientes;
     }
 
-    /**
-     * @return array{filas: Cliente[], total: int, pagina: int, paginas: int}
-     */
     public function buscarPaginado(Paginador $paginador, string $termino, int $pagina): array
     {
         $sqlBase = 'SELECT c.id_cliente, c.nombre, c.fecha_registro, COUNT(f.id_factura) AS total_facturas '
@@ -80,17 +73,18 @@ final class ClienteRepositorio extends RepositorioBase implements ClienteReposit
         }
 
         $resultado = $paginador->consultarPagina($sqlBase . $condicion . $sqlAgrupar, $tipos, $parametros, $pagina);
-        $resultado['filas'] = array_map(
-            static fn (array $fila): Cliente => Cliente::desdeFila($fila),
-            $resultado['filas']
-        );
+
+        $clientes = [];
+        foreach ($resultado['filas'] as $fila) {
+            $clientes[] = Cliente::desdeFila($fila);
+        }
+        $resultado['filas'] = $clientes;
 
         return $resultado;
     }
 
     public function insertar(int $idCliente, string $nombre): void
     {
-        // fecha_registro se omite para que MySQL asigne la fecha actual por defecto.
         $this->ejecutarEscritura(
             'INSERT INTO clientes (id_cliente, nombre) VALUES (?, ?)',
             'is',
@@ -100,11 +94,13 @@ final class ClienteRepositorio extends RepositorioBase implements ClienteReposit
 
     public function actualizarNombre(int $idCliente, string $nombre): bool
     {
-        return $this->ejecutarEscritura(
+        $filas = $this->ejecutarEscritura(
             'UPDATE clientes SET nombre = ? WHERE id_cliente = ?',
             'si',
             [$nombre, $idCliente]
-        ) >= 0;
+        );
+
+        return $filas >= 0;
     }
 
     public function contarFacturas(int $idCliente): int
@@ -120,10 +116,12 @@ final class ClienteRepositorio extends RepositorioBase implements ClienteReposit
 
     public function eliminar(int $idCliente): bool
     {
-        return $this->ejecutarEscritura(
+        $filas = $this->ejecutarEscritura(
             'DELETE FROM clientes WHERE id_cliente = ?',
             'i',
             [$idCliente]
-        ) === 1;
+        );
+
+        return $filas === 1;
     }
 }

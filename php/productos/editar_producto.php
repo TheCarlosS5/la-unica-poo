@@ -1,15 +1,8 @@
 <?php
-/**
- * Archivo: editar_producto.php
- * Módulo: Productos — edición.
- * Propósito: cargar y actualizar los datos vigentes de un producto delegando en ProductoServicio.
- * Puntos clave: las facturas emitidas conservan su propia copia histórica de nombre, unidad y precio.
- */
+// Formulario para actualizar nombre, unidad, stock y precio de un producto.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -36,10 +29,9 @@ if ($idProducto === null) {
 }
 
 try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
     $servicioProductos = new ProductoServicio(
-        new ProductoRepositorio($conexionBd),
-        new AuditoriaRepositorio($conexionBd)
+        new ProductoRepositorio($bd),
+        new AuditoriaRepositorio($bd)
     );
     $producto = $servicioProductos->obtener($idProducto);
 } catch (Throwable $e) {

@@ -1,26 +1,45 @@
-/* Confirmación visual de envío sin perder el nombre/valor del botón pulsado. */
-(() => {
+// Evita envíos duplicados en formularios y enfoca el primer campo con error.
+(function () {
+  'use strict';
+
   const formularios = document.querySelectorAll('form[method="post"], form[data-carga]');
-  formularios.forEach(form => {
-    if (form.id === 'formulario-factura') return;
-    form.addEventListener('submit', event => {
-      if (form.dataset.enviando === '1') { event.preventDefault(); return; }
+
+  for (let i = 0; i < formularios.length; i++) {
+    const form = formularios[i];
+    if (form.id === 'formulario-factura') {
+      continue;
+    }
+
+    form.addEventListener('submit', function (event) {
+      if (form.dataset.enviando === '1') {
+        event.preventDefault();
+        return;
+      }
+
       form.dataset.enviando = '1';
       form.setAttribute('aria-busy', 'true');
-      const button = event.submitter || form.querySelector('button[type="submit"]');
-      if (!button) return;
-      button.setAttribute('aria-disabled', 'true');
-      const label = button.querySelector('span') || button;
-      const original = label.textContent;
-      label.textContent = form.hasAttribute('data-carga') ? 'Cargando…' : 'Procesando…';
 
-      window.addEventListener('pageshow', () => {
+      const boton = event.submitter || form.querySelector('button[type="submit"]');
+      if (!boton) {
+        return;
+      }
+
+      boton.setAttribute('aria-disabled', 'true');
+      const etiqueta = boton.querySelector('span') || boton;
+      const textoOriginal = etiqueta.textContent;
+      etiqueta.textContent = form.hasAttribute('data-carga') ? 'Cargando…' : 'Procesando…';
+
+      window.addEventListener('pageshow', function () {
         delete form.dataset.enviando;
         form.removeAttribute('aria-busy');
-        button.removeAttribute('aria-disabled');
-        label.textContent = original;
+        boton.removeAttribute('aria-disabled');
+        etiqueta.textContent = textoOriginal;
       }, { once: true });
     });
-  });
-  document.querySelector('[aria-invalid="true"]')?.focus();
+  }
+
+  const campoInvalido = document.querySelector('[aria-invalid="true"]');
+  if (campoInvalido) {
+    campoInvalido.focus();
+  }
 })();

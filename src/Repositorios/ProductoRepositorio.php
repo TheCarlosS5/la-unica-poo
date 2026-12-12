@@ -1,4 +1,6 @@
 <?php
+// Repositorio SQL para operaciones CRUD y control de stock de productos.
+
 declare(strict_types=1);
 
 namespace LaUnica\Repositorios;
@@ -6,29 +8,24 @@ namespace LaUnica\Repositorios;
 use LaUnica\Core\Paginador;
 use LaUnica\Entidades\Producto;
 
-/**
- * Persistencia SQL preparada para productos e inventario.
- */
 final class ProductoRepositorio extends RepositorioBase implements ProductoRepositorioInterface
 {
     public function buscarPorId(int $id): ?Producto
     {
-        $fila = $this->consultarUno(
-            'SELECT p.id_producto, p.nombre, p.unidad_medida, p.stock, p.precio_unitario, COUNT(d.id_producto) AS total_detalles '
+        $sql = 'SELECT p.id_producto, p.nombre, p.unidad_medida, p.stock, p.precio_unitario, COUNT(d.id_producto) AS total_detalles '
             . 'FROM productos p '
             . 'LEFT JOIN detalle_facturas d ON d.id_producto = p.id_producto '
             . 'WHERE p.id_producto = ? '
-            . 'GROUP BY p.id_producto, p.nombre, p.unidad_medida, p.stock, p.precio_unitario',
-            'i',
-            [$id]
-        );
+            . 'GROUP BY p.id_producto, p.nombre, p.unidad_medida, p.stock, p.precio_unitario';
 
-        return $fila !== null ? Producto::desdeFila($fila) : null;
+        $fila = $this->consultarUno($sql, 'i', [$id]);
+        if ($fila === null) {
+            return null;
+        }
+
+        return Producto::desdeFila($fila);
     }
 
-    /**
-     * @return array<string, mixed>|null
-     */
     public function buscarParaBloqueo(int $id): ?array
     {
         return $this->consultarUno(
@@ -38,9 +35,6 @@ final class ProductoRepositorio extends RepositorioBase implements ProductoRepos
         );
     }
 
-    /**
-     * @return Producto[]
-     */
     public function listarDisponiblesParaVenta(): array
     {
         $filas = $this->consultarTodos(
@@ -48,15 +42,14 @@ final class ProductoRepositorio extends RepositorioBase implements ProductoRepos
             . 'FROM productos ORDER BY nombre, id_producto'
         );
 
-        return array_map(
-            static fn (array $fila): Producto => Producto::desdeFila($fila),
-            $filas
-        );
+        $productos = [];
+        foreach ($filas as $fila) {
+            $productos[] = Producto::desdeFila($fila);
+        }
+
+        return $productos;
     }
 
-    /**
-     * @return array{filas: Producto[], total: int, pagina: int, paginas: int}
-     */
     public function buscarPaginado(Paginador $paginador, string $termino, int $pagina): array
     {
         $sqlBase = 'SELECT p.id_producto, p.nombre, p.unidad_medida, p.stock, p.precio_unitario, COUNT(d.id_producto) AS total_detalles '
@@ -81,10 +74,12 @@ final class ProductoRepositorio extends RepositorioBase implements ProductoRepos
         }
 
         $resultado = $paginador->consultarPagina($sqlBase . $condicion . $sqlAgrupar, $tipos, $parametros, $pagina);
-        $resultado['filas'] = array_map(
-            static fn (array $fila): Producto => Producto::desdeFila($fila),
-            $resultado['filas']
-        );
+
+        $productos = [];
+        foreach ($resultado['filas'] as $fila) {
+            $productos[] = Producto::desdeFila($fila);
+        }
+        $resultado['filas'] = $productos;
 
         return $resultado;
     }
@@ -100,29 +95,35 @@ final class ProductoRepositorio extends RepositorioBase implements ProductoRepos
 
     public function actualizar(int $id, string $nombre, string $unidad, int $stock, string $precio): bool
     {
-        return $this->ejecutarEscritura(
+        $filas = $this->ejecutarEscritura(
             'UPDATE productos SET nombre = ?, unidad_medida = ?, stock = ?, precio_unitario = ? WHERE id_producto = ?',
             'ssisi',
             [$nombre, $unidad, $stock, $precio, $id]
-        ) >= 0;
+        );
+
+        return $filas >= 0;
     }
 
     public function descontarStock(int $idProducto, int $cantidad): bool
     {
-        return $this->ejecutarEscritura(
+        $filas = $this->ejecutarEscritura(
             'UPDATE productos SET stock = stock - ? WHERE id_producto = ? AND stock >= ?',
             'iii',
             [$cantidad, $idProducto, $cantidad]
-        ) === 1;
+        );
+
+        return $filas === 1;
     }
 
     public function reponerStock(int $idProducto, int $cantidad): bool
     {
-        return $this->ejecutarEscritura(
+        $filas = $this->ejecutarEscritura(
             'UPDATE productos SET stock = stock + ? WHERE id_producto = ?',
             'ii',
             [$cantidad, $idProducto]
-        ) === 1;
+        );
+
+        return $filas === 1;
     }
 
     public function contarDetalles(int $idProducto): int
@@ -138,10 +139,12 @@ final class ProductoRepositorio extends RepositorioBase implements ProductoRepos
 
     public function eliminar(int $idProducto): bool
     {
-        return $this->ejecutarEscritura(
+        $filas = $this->ejecutarEscritura(
             'DELETE FROM productos WHERE id_producto = ?',
             'i',
             [$idProducto]
-        ) === 1;
+        );
+
+        return $filas === 1;
     }
 }

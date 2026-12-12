@@ -1,16 +1,14 @@
 <?php
+// Repositorio SQL de solo lectura para los reportes del sistema.
+
 declare(strict_types=1);
 
 namespace LaUnica\Repositorios;
 
 use InvalidArgumentException;
 
-/**
- * Persistencia SQL de solo lectura para procedimientos almacenados y reportes auxiliares.
- */
 final class ReporteRepositorio extends RepositorioBase implements ReporteRepositorioInterface
 {
-    /** @var array<string, string> */
     private const CONSULTAS_CATALOGO = [
         'clientes' => 'SELECT c.id_cliente, c.nombre, COUNT(f.id_factura) AS total_facturas '
             . 'FROM clientes c LEFT JOIN facturas f ON f.id_cliente = c.id_cliente '
@@ -38,17 +36,11 @@ final class ReporteRepositorio extends RepositorioBase implements ReporteReposit
             . "FROM facturas WHERE estado_factura = 'Pendiente' ORDER BY fecha_factura, id_factura",
     ];
 
-    /**
-     * @return array<int, array<string, mixed>>
-     */
     public function ventasPorFecha(?string $desde, ?string $hasta): array
     {
         return $this->bd->llamarProcedimiento('CALL reporte_ventas_por_fecha(?, ?)', 'ss', [$desde, $hasta]);
     }
 
-    /**
-     * @return array<int, array<string, mixed>>
-     */
     public function ventasPorPeriodo(string $desde, string $hasta, string $agrupacion): array
     {
         return $this->bd->llamarProcedimiento(
@@ -58,25 +50,16 @@ final class ReporteRepositorio extends RepositorioBase implements ReporteReposit
         );
     }
 
-    /**
-     * @return array<int, array<string, mixed>>
-     */
     public function unidadesVendidas(?string $desde, ?string $hasta): array
     {
         return $this->bd->llamarProcedimiento('CALL reporte_unidades_vendidas(?, ?)', 'ss', [$desde, $hasta]);
     }
 
-    /**
-     * @return array<int, array<string, mixed>>
-     */
     public function existencias(): array
     {
         return $this->bd->llamarProcedimiento('CALL reporte_existencias()');
     }
 
-    /**
-     * @return array<int, array<string, mixed>>
-     */
     public function consultarReporteCatalogo(string $clave): array
     {
         if (!isset(self::CONSULTAS_CATALOGO[$clave])) {

@@ -1,4 +1,6 @@
 <?php
+// Reglas de negocio, validaciones y auditoría del catálogo de productos.
+
 declare(strict_types=1);
 
 namespace LaUnica\Servicios;
@@ -14,36 +16,40 @@ use LaUnica\Repositorios\ProductoRepositorioInterface;
 use mysqli_sql_exception;
 use RuntimeException;
 
-/**
- * Orquesta las reglas de negocio, validaciones y auditoría del catálogo de productos (DIP).
- */
 final class ProductoServicio
 {
     private const LONGITUD_MAXIMA_NOMBRE = 100;
     private const LONGITUD_MAXIMA_UNIDAD = 20;
     private const CODIGO_FK_MYSQL = 1451;
 
+    private ProductoRepositorioInterface $productos;
+    private AuditoriaRepositorioInterface $auditoria;
+    private ?Paginador $paginador;
+
     public function __construct(
-        private readonly ProductoRepositorioInterface $productos,
-        private readonly AuditoriaRepositorioInterface $auditoria,
-        private readonly ?Paginador $paginador = null
+        ProductoRepositorioInterface $productos,
+        AuditoriaRepositorioInterface $auditoria,
+        ?Paginador $paginador = null
     ) {
+        $this->productos = $productos;
+        $this->auditoria = $auditoria;
+        $this->paginador = $paginador;
     }
 
-    /**
-     * @return array{filas: Producto[], total: int, pagina: int, paginas: int}
-     */
     public function listarPaginado(string $buscar = '', int $pagina = 1): array
     {
         $termino = trim($buscar);
         if (Validador::longitud($termino) > self::LONGITUD_MAXIMA_NOMBRE) {
             throw new ExcepcionValidacion('La búsqueda admite hasta 100 caracteres.', 'buscar');
         }
+
         if ($this->paginador === null) {
             throw new RuntimeException('El paginador es requerido para consultar productos paginados.');
         }
 
-        return $this->productos->buscarPaginado($this->paginador, $termino, max(1, $pagina));
+        $paginaValida = $pagina < 1 ? 1 : $pagina;
+
+        return $this->productos->buscarPaginado($this->paginador, $termino, $paginaValida);
     }
 
     public function obtener(int $id): ?Producto
@@ -61,7 +67,7 @@ final class ProductoServicio
         string $stockTexto,
         string $precioTexto
     ): int {
-        $datos = self::validarDatosProducto($nombre, $unidad, $stockTexto, $precioTexto);
+        $datos = $this->validarDatosProducto($nombre, $unidad, $stockTexto, $precioTexto);
 
         $idProducto = $this->productos->insertar(
             $datos['nombre'],
@@ -70,13 +76,11 @@ final class ProductoServicio
             $datos['precio']
         );
 
-        $this->auditoria->registrar(
-            'Productos',
-            'Crear',
-            'Producto #' . $idProducto . ' «' . $datos['nombre'] . '» creado: '
+        $descripcion = 'Producto #' . $idProducto . ' «' . $datos['nombre'] . '» creado: '
             . $datos['stock'] . ' ' . $datos['unidad'] . ' a '
-            . Formateador::monedaCop($datos['precio']) . '.'
-        );
+            . Formateador::monedaCop($datos['precio']) . '.';
+
+        $this->auditoria->registrar('Productos', 'Crear', $descripcion);
 
         return $idProducto;
     }
@@ -92,29 +96,32 @@ final class ProductoServicio
             throw new ExcepcionDominio('ID de producto no válido.', 400);
         }
 
-        $datos = self::validarDatosProducto($nombre, $unidad, $stockTexto, $precioTexto);
+        $datos = $this->validarDatosProducto($nombre, $unidad, $stockTexto, $precioTexto);
 
         $actual = $this->productos->buscarPorId($id);
         if ($actual === null) {
             throw new ExcepcionDominio('No se encontró el producto.', 404);
         }
 
-        if (!$this->productos->actualizar(
+        $actualizado = $this->productos->actualizar(
             $id,
             $datos['nombre'],
             $datos['unidad'],
             $datos['stock'],
             $datos['precio']
-        )) {
+        );
+
+        if (!$actualizado) {
             throw new ExcepcionDominio('No se pudo actualizar el producto.');
         }
 
-        $cambios = self::construirDetalleCambios($actual, $datos);
+        $cambios = $this->construirDetalleCambios($actual, $datos);
+        $resumenCambios = count($cambios) === 0 ? 'guardado sin cambios' : implode('; ', $cambios);
+
         $this->auditoria->registrar(
             'Productos',
             'Editar',
-            'Producto #' . $id . ': '
-            . ($cambios === [] ? 'guardado sin cambios' : implode('; ', $cambios)) . '.'
+            'Producto #' . $id . ': ' . $resumenCambios . '.'
         );
 
         return new Producto(
@@ -171,10 +178,7 @@ final class ProductoServicio
         return $producto->nombre();
     }
 
-    /**
-     * @return array{nombre: string, unidad: string, stock: int, precio: string}
-     */
-    private static function validarDatosProducto(
+    private function validarDatosProducto(
         string $nombre,
         string $unidad,
         string $stockTexto,
@@ -220,13 +224,10 @@ final class ProductoServicio
         ];
     }
 
-    /**
-     * @param array{nombre: string, unidad: string, stock: int, precio: string} $datos
-     * @return string[]
-     */
-    private static function construirDetalleCambios(Producto $actual, array $datos): array
+    private function construirDetalleCambios(Producto $actual, array $datos): array
     {
         $cambios = [];
+
         if ($datos['nombre'] !== $actual->nombre()) {
             $cambios[] = 'nombre «' . $actual->nombre() . '» → «' . $datos['nombre'] . '»';
         }

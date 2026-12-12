@@ -1,15 +1,8 @@
 <?php
-/**
- * Archivo: ver_facturas.php
- * Módulo: Facturas — consulta.
- * Propósito: buscar ventas y mostrar su estado, fecha, líneas y total delegando en FacturaServicio.
- * Puntos clave: usa Paginador POO, escape con Formateador y formato COP consistente.
- */
+// Listado y búsqueda paginada de facturas por número, cliente o fecha.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Paginador;
@@ -34,14 +27,13 @@ $facturas = [];
 $paginacion = null;
 
 try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
     $servicioFacturas = new FacturaServicio(
-        $conexionBd,
-        new FacturaRepositorio($conexionBd),
-        new ClienteRepositorio($conexionBd),
-        new ProductoRepositorio($conexionBd),
-        new AuditoriaRepositorio($conexionBd),
-        new Paginador($conexionBd)
+        $bd,
+        new FacturaRepositorio($bd),
+        new ClienteRepositorio($bd),
+        new ProductoRepositorio($bd),
+        new AuditoriaRepositorio($bd),
+        new Paginador($bd)
     );
     $paginacion = $servicioFacturas->listarPaginado($terminoBusqueda, $fechaBusqueda, $paginaSolicitada);
     $facturas = $paginacion['filas'];
@@ -51,18 +43,6 @@ try {
     ManejadorErrores::registrar('leer_facturas', $e);
     $errorLectura = true;
 }
-
-$formatearFecha = static function (mixed $valor): string {
-    $texto = is_string($valor) ? trim($valor) : '';
-    if ($texto === '') {
-        return 'Sin fecha registrada';
-    }
-    try {
-        return (new DateTimeImmutable($texto))->format('d/m/Y H:i');
-    } catch (Throwable) {
-        return $texto;
-    }
-};
 
 require __DIR__ . '/../includes/menu.php';
 ?>
@@ -129,7 +109,7 @@ require __DIR__ . '/../includes/menu.php';
             </thead>
             <tbody role="rowgroup">
                 <?php foreach ($facturas as $factura): ?>
-                    <?php $fechaMostrar = $formatearFecha($factura['fecha_factura'] ?? null); ?>
+                    <?php $fechaMostrar = Formateador::fechaHora($factura['fecha_factura'] ?? null); ?>
                     <tr role="row">
                         <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Factura</span><span class="chip-id">#<?= (int)$factura['id_factura'] ?></span></td>
                         <td role="cell"><span class="listado-etiqueta" aria-hidden="true">Fecha</span><span class="celda-fecha"><?= Formateador::escapar($fechaMostrar) ?></span></td>

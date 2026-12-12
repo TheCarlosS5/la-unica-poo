@@ -1,15 +1,8 @@
 <?php
-/**
- * Archivo: eliminar_cliente.php
- * Módulo: Clientes — eliminación protegida.
- * Propósito: solicitar confirmación y eliminar un cliente sin facturas asociadas vía ClienteServicio.
- * Puntos clave: exige POST con CSRF, confirma en dos pasos y delega la integridad referencial al servicio.
- */
+// Confirmación en dos pasos y eliminación de un cliente sin facturas.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -46,12 +39,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     $esError = true;
 } else {
     try {
-        $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
         $servicioClientes = new ClienteServicio(
-            new ClienteRepositorio($conexionBd),
-            new AuditoriaRepositorio($conexionBd)
+            new ClienteRepositorio($bd),
+            new AuditoriaRepositorio($bd)
         );
-        $esConfirmado = (($_POST['confirmar'] ?? '') === 'si');
+        $esConfirmado = ($_POST['confirmar'] ?? '') === 'si';
 
         if (!$esConfirmado) {
             $cliente = $servicioClientes->obtener($idCliente);
@@ -69,8 +61,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
             $esError = false;
         }
     } catch (ExcepcionDominio $e) {
-        if (in_array((int)$e->getCode(), [400, 404, 409], true)) {
-            http_response_code((int)$e->getCode());
+        $codigo = (int)$e->getCode();
+        if (in_array($codigo, [400, 404, 409], true)) {
+            http_response_code($codigo);
         }
         $mensajeResultado = $e->getMessage();
         $esError = true;

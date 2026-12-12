@@ -1,16 +1,8 @@
 <?php
-/**
- * Archivo: ver_productos.php
- * Módulo: Productos — consulta.
- * Propósito: mostrar el catálogo, existencias, precio vigente y acciones delegando en ProductoServicio.
- * Puntos clave: usa entidades Producto, Paginador POO y escape seguro con Formateador.
- * La baja solo se ofrece sin historial y se envía por POST con token CSRF.
- */
+// Listado y búsqueda paginada de productos del catálogo.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Paginador;
@@ -37,11 +29,10 @@ $errorLectura = false;
 $paginacion = null;
 
 try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
     $servicioProductos = new ProductoServicio(
-        new ProductoRepositorio($conexionBd),
-        new AuditoriaRepositorio($conexionBd),
-        new Paginador($conexionBd)
+        new ProductoRepositorio($bd),
+        new AuditoriaRepositorio($bd),
+        new Paginador($bd)
     );
     $paginacion = $servicioProductos->listarPaginado($terminoBusqueda, $paginaSolicitada);
     $productos = $paginacion['filas'];

@@ -1,10 +1,5 @@
 <?php
-/**
- * Archivo: ver_reportes.php
- * Módulo: Reportes — resumen del día.
- * Propósito: mostrar de un vistazo las ventas de hoy, los productos vendidos hoy y las existencias
- * agotadas o bajas, con acceso a cada uno de los tres reportes.
- */
+// Resumen diario de ventas, unidades vendidas y alertas de existencias.
 
 declare(strict_types=1);
 

@@ -1,4 +1,6 @@
 <?php
+// Reglas de negocio de ventas, cancelaciones del mismo día y consulta de facturas.
+
 declare(strict_types=1);
 
 namespace LaUnica\Servicios;
@@ -9,10 +11,8 @@ use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Paginador;
 use LaUnica\Core\Validador;
-use LaUnica\Entidades\Cliente;
 use LaUnica\Entidades\DetalleFactura;
 use LaUnica\Entidades\Factura;
-use LaUnica\Entidades\Producto;
 use LaUnica\Excepciones\ExcepcionDominio;
 use LaUnica\Excepciones\ExcepcionValidacion;
 use LaUnica\Repositorios\AuditoriaRepositorioInterface;
@@ -22,27 +22,34 @@ use LaUnica\Repositorios\ProductoRepositorioInterface;
 use RuntimeException;
 use Throwable;
 
-/**
- * Orquesta ventas atómicas, cancelaciones del mismo día y consultas de facturas (DIP).
- */
 final class FacturaServicio
 {
     private const LONGITUD_MAXIMA_BUSQUEDA = 100;
     private const LONGITUD_MAXIMA_MOTIVO = 160;
 
+    private ?ConexionBD $bd;
+    private FacturaRepositorioInterface $facturas;
+    private ClienteRepositorioInterface $clientes;
+    private ProductoRepositorioInterface $productos;
+    private AuditoriaRepositorioInterface $auditoria;
+    private ?Paginador $paginador;
+
     public function __construct(
-        private readonly ?ConexionBD $bd,
-        private readonly FacturaRepositorioInterface $facturas,
-        private readonly ClienteRepositorioInterface $clientes,
-        private readonly ProductoRepositorioInterface $productos,
-        private readonly AuditoriaRepositorioInterface $auditoria,
-        private readonly ?Paginador $paginador = null
+        ?ConexionBD $bd,
+        FacturaRepositorioInterface $facturas,
+        ClienteRepositorioInterface $clientes,
+        ProductoRepositorioInterface $productos,
+        AuditoriaRepositorioInterface $auditoria,
+        ?Paginador $paginador = null
     ) {
+        $this->bd = $bd;
+        $this->facturas = $facturas;
+        $this->clientes = $clientes;
+        $this->productos = $productos;
+        $this->auditoria = $auditoria;
+        $this->paginador = $paginador;
     }
 
-    /**
-     * @return array{filas: array<int, array<string, mixed>>, total: int, pagina: int, paginas: int}
-     */
     public function listarPaginado(string $buscar = '', string $fecha = '', int $pagina = 1): array
     {
         $termino = trim($buscar);
@@ -51,22 +58,20 @@ final class FacturaServicio
         if (Validador::longitud($termino) > self::LONGITUD_MAXIMA_BUSQUEDA) {
             throw new ExcepcionValidacion('La búsqueda admite hasta 100 caracteres.', 'buscar');
         }
+
         if ($fechaLimpia !== '' && !Validador::fecha($fechaLimpia)) {
-            throw new ExcepcionValidacion(
-                'Ingresa una fecha válida en formato año-mes-día.',
-                'fecha'
-            );
+            throw new ExcepcionValidacion('Ingresa una fecha válida en formato año-mes-día.', 'fecha');
         }
+
         if ($this->paginador === null) {
             throw new RuntimeException('El paginador es requerido para consultar facturas paginadas.');
         }
 
-        return $this->facturas->buscarPaginado($this->paginador, $termino, $fechaLimpia, max(1, $pagina));
+        $paginaValida = $pagina < 1 ? 1 : $pagina;
+
+        return $this->facturas->buscarPaginado($this->paginador, $termino, $fechaLimpia, $paginaValida);
     }
 
-    /**
-     * @return array{clientes: Cliente[], productos: Producto[], productos_disponibles: int}
-     */
     public function obtenerDatosFormularioVenta(): array
     {
         $clientes = $this->clientes->listarTodosParaSelector();
@@ -95,9 +100,6 @@ final class FacturaServicio
         return $this->facturas->buscarPorId($idFactura);
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function obtenerResumenCancelacion(int $idFactura): array
     {
         if ($idFactura < 1) {
@@ -108,48 +110,43 @@ final class FacturaServicio
         if ($factura === null) {
             throw new ExcepcionDominio('No se pudo cargar la factura.');
         }
-        if ((string)($factura['estado_factura'] ?? '') !== Factura::ESTADO_PAGADO) {
+
+        $estado = (string)($factura['estado_factura'] ?? '');
+        if ($estado !== Factura::ESTADO_PAGADO) {
             throw new ExcepcionDominio('Esta factura ya está cancelada.');
         }
-        if (!Formateador::esFechaDeHoy((string)($factura['fecha_factura'] ?? ''))) {
+
+        $fecha = (string)($factura['fecha_factura'] ?? '');
+        if (!Formateador::esFechaDeHoy($fecha)) {
             throw new ExcepcionDominio('Solo se pueden cancelar facturas el mismo día de la venta.');
         }
 
         return $factura;
     }
 
-    /**
-     * Registra una venta como Pagado dentro de una transacción atómica con bloqueo ordenado.
-     *
-     * @param array<int, mixed> $lineas
-     * @return array{id: int, total: string, productos: int}
-     */
     public function registrarVenta(string $idClienteTexto, array $lineas): array
     {
-        $idClienteValido = Validador::id(trim($idClienteTexto));
-        if ($idClienteValido === null) {
+        $idCliente = Validador::id(trim($idClienteTexto));
+        if ($idCliente === null) {
             throw new ExcepcionValidacion('Selecciona un cliente válido.', 'id_cliente');
         }
 
-        $cantidadesPorProducto = self::agruparLineasVenta($lineas);
+        $cantidadesPorProducto = $this->agruparLineasVenta($lineas);
         $transaccionIniciada = false;
 
         try {
-            $transaccionIniciada = $this->iniciarTransaccionSiDisponible();
-            $resultado = $this->persistirVentaEnTransaccion($idClienteValido, $cantidadesPorProducto);
-            $this->confirmarTransaccionSiIniciada($transaccionIniciada);
+            $transaccionIniciada = $this->iniciarTransaccion();
+            $resultado = $this->guardarVenta($idCliente, $cantidadesPorProducto);
+            $this->confirmarTransaccion($transaccionIniciada);
             $transaccionIniciada = false;
 
             return $resultado;
         } catch (Throwable $e) {
-            $this->revertirTransaccionSegura($transaccionIniciada, 'crear_factura_rollback');
+            $this->revertirTransaccion($transaccionIniciada, 'crear_factura_rollback');
             throw $e;
         }
     }
 
-    /**
-     * Cancela una factura Pagado del mismo día y repone existencias una sola vez.
-     */
     public function cancelarFactura(int $idFactura, string $motivo): void
     {
         if ($idFactura < 1) {
@@ -158,19 +155,16 @@ final class FacturaServicio
 
         $motivoLimpio = trim($motivo);
         if ($motivoLimpio === '' || Validador::longitud($motivoLimpio) > self::LONGITUD_MAXIMA_MOTIVO) {
-            throw new ExcepcionValidacion(
-                'El motivo es obligatorio y admite hasta 160 caracteres.',
-                'motivo'
-            );
+            throw new ExcepcionValidacion('El motivo es obligatorio y admite hasta 160 caracteres.', 'motivo');
         }
 
         $transaccionIniciada = false;
 
         try {
-            $transaccionIniciada = $this->iniciarTransaccionSiDisponible();
-            $this->bloquearYValidarFacturaCancelable($idFactura);
+            $transaccionIniciada = $this->iniciarTransaccion();
+            $this->validarFacturaParaCancelar($idFactura);
             $cantidadesPorProducto = $this->agruparCantidadesDetalles($idFactura);
-            $this->bloquearYReponerStock($cantidadesPorProducto);
+            $this->reponerStockDeFactura($cantidadesPorProducto);
 
             if (!$this->facturas->marcarComoCancelada($idFactura)) {
                 throw new ExcepcionDominio(
@@ -178,28 +172,21 @@ final class FacturaServicio
                 );
             }
 
-            $this->auditoria->registrar(
-                'Facturas',
-                'Cancelar',
-                'Motivo: ' . $motivoLimpio . '. Factura #' . $idFactura . ' cancelada; se repuso el inventario.',
-                true
-            );
+            $descripcion = 'Motivo: ' . $motivoLimpio . '. Factura #' . $idFactura
+                . ' cancelada; se repuso el inventario.';
+            $this->auditoria->registrar('Facturas', 'Cancelar', $descripcion, true);
 
-            $this->confirmarTransaccionSiIniciada($transaccionIniciada);
+            $this->confirmarTransaccion($transaccionIniciada);
             $transaccionIniciada = false;
         } catch (Throwable $e) {
-            $this->revertirTransaccionSegura($transaccionIniciada, 'cancelar_factura_rollback');
+            $this->revertirTransaccion($transaccionIniciada, 'cancelar_factura_rollback');
             throw $e;
         }
     }
 
-    /**
-     * @param array<int, int> $cantidadesPorProducto
-     * @return array{id: int, total: string, productos: int}
-     */
-    private function persistirVentaEnTransaccion(int $idClienteValido, array $cantidadesPorProducto): array
+    private function guardarVenta(int $idCliente, array $cantidadesPorProducto): array
     {
-        $clienteEncontrado = $this->clientes->buscarParaBloqueo($idClienteValido);
+        $clienteEncontrado = $this->clientes->buscarParaBloqueo($idCliente);
         if ($clienteEncontrado === null) {
             throw new ExcepcionDominio(
                 'El cliente seleccionado ya no existe. Actualiza la página y vuelve a seleccionarlo.'
@@ -208,121 +195,11 @@ final class FacturaServicio
 
         $datosProductos = $this->bloquearYValidarStock($cantidadesPorProducto);
         $nombreCliente = (string)$clienteEncontrado['nombre'];
-        $idFactura = $this->facturas->insertarFactura($idClienteValido, $nombreCliente);
+        $idFactura = $this->facturas->insertarFactura($idCliente, $nombreCliente);
 
-        $this->registrarDetallesYDescontarStock($idFactura, $cantidadesPorProducto, $datosProductos);
-
-        $totalFactura = $this->facturas->calcularTotalEnBD($idFactura);
-        if ($totalFactura === null) {
-            throw new RuntimeException('La factura no produjo un total calculable.');
-        }
-
-        $this->auditoria->registrar(
-            'Facturas',
-            'Crear',
-            'Factura #' . $idFactura . ' para «' . $nombreCliente . '» por '
-            . Formateador::monedaCop($totalFactura) . ' (' . count($cantidadesPorProducto) . ' productos).',
-            true
-        );
-
-        return [
-            'id' => $idFactura,
-            'total' => $totalFactura,
-            'productos' => count($cantidadesPorProducto),
-        ];
-    }
-
-    /**
-     * @param array<int, mixed> $lineas
-     * @return array<int, int>
-     */
-    private static function agruparLineasVenta(array $lineas): array
-    {
-        if ($lineas === []) {
-            throw new ExcepcionValidacion('Agrega al menos un producto.', 'lineas');
-        }
-
-        $cantidadesPorProducto = [];
-
-        foreach ($lineas as $linea) {
-            if (!is_array($linea)) {
-                throw new ExcepcionValidacion(
-                    'Cada línea debe tener un producto válido y una cantidad entera mayor que cero.',
-                    'lineas'
-                );
-            }
-
-            $productoTexto = isset($linea['id_producto']) && is_scalar($linea['id_producto'])
-                ? trim((string)$linea['id_producto'])
-                : '';
-            $cantidadTexto = isset($linea['cantidad']) && is_scalar($linea['cantidad'])
-                ? trim((string)$linea['cantidad'])
-                : '';
-
-            $idProducto = Validador::id($productoTexto);
-            $cantidad = Validador::entero($cantidadTexto, 1);
-
-            if ($idProducto === null || $cantidad === null) {
-                throw new ExcepcionValidacion(
-                    'Cada línea debe tener un producto válido y una cantidad entera mayor que cero.',
-                    'lineas'
-                );
-            }
-
-            $acumulada = ($cantidadesPorProducto[$idProducto] ?? 0) + $cantidad;
-            if ($acumulada > Entorno::ENTERO_MAXIMO) {
-                throw new ExcepcionValidacion(
-                    'La cantidad solicitada supera el límite permitido.',
-                    'lineas'
-                );
-            }
-            $cantidadesPorProducto[$idProducto] = $acumulada;
-        }
-
-        return $cantidadesPorProducto;
-    }
-
-    /**
-     * Bloquea productos por ID ascendente para reducir interbloqueos concurrentes.
-     *
-     * @param array<int, int> $cantidadesPorProducto
-     * @return array<int, array<string, mixed>>
-     */
-    private function bloquearYValidarStock(array $cantidadesPorProducto): array
-    {
-        $idsOrdenados = array_keys($cantidadesPorProducto);
-        sort($idsOrdenados, SORT_NUMERIC);
-
-        $datosProductos = [];
-        foreach ($idsOrdenados as $idProducto) {
-            $productoEncontrado = $this->productos->buscarParaBloqueo($idProducto);
-            if ($productoEncontrado === null) {
-                throw new ExcepcionDominio(
-                    'Uno de los productos seleccionados ya no existe. Actualiza la página.'
-                );
-            }
-            if ((int)$productoEncontrado['stock'] < $cantidadesPorProducto[$idProducto]) {
-                throw new ExcepcionDominio(
-                    'Las existencias cambiaron y no alcanzan para completar la venta. Revisa las cantidades e inténtalo de nuevo.'
-                );
-            }
-            $datosProductos[$idProducto] = $productoEncontrado;
-        }
-
-        return $datosProductos;
-    }
-
-    /**
-     * @param array<int, int> $cantidadesPorProducto
-     * @param array<int, array<string, mixed>> $datosProductos
-     */
-    private function registrarDetallesYDescontarStock(
-        int $idFactura,
-        array $cantidadesPorProducto,
-        array $datosProductos
-    ): void {
         foreach ($cantidadesPorProducto as $idProducto => $cantidad) {
             $producto = $datosProductos[$idProducto];
+
             $this->facturas->insertarDetalle(
                 $idFactura,
                 $idProducto,
@@ -338,33 +215,119 @@ final class FacturaServicio
                 );
             }
         }
+
+        $totalFactura = $this->facturas->calcularTotalEnBD($idFactura);
+        if ($totalFactura === null) {
+            throw new RuntimeException('La factura no produjo un total calculable.');
+        }
+
+        $descripcion = 'Factura #' . $idFactura . ' para «' . $nombreCliente . '» por '
+            . Formateador::monedaCop($totalFactura) . ' (' . count($cantidadesPorProducto) . ' productos).';
+        $this->auditoria->registrar('Facturas', 'Crear', $descripcion, true);
+
+        return [
+            'id' => $idFactura,
+            'total' => $totalFactura,
+            'productos' => count($cantidadesPorProducto),
+        ];
     }
 
-    private function bloquearYValidarFacturaCancelable(int $idFactura): void
+    private function agruparLineasVenta(array $lineas): array
+    {
+        if (count($lineas) === 0) {
+            throw new ExcepcionValidacion('Agrega al menos un producto.', 'lineas');
+        }
+
+        $cantidadesPorProducto = [];
+
+        foreach ($lineas as $linea) {
+            if (!is_array($linea)) {
+                throw new ExcepcionValidacion(
+                    'Cada línea debe tener un producto válido y una cantidad entera mayor que cero.',
+                    'lineas'
+                );
+            }
+
+            $productoTexto = '';
+            if (isset($linea['id_producto']) && is_scalar($linea['id_producto'])) {
+                $productoTexto = trim((string)$linea['id_producto']);
+            }
+
+            $cantidadTexto = '';
+            if (isset($linea['cantidad']) && is_scalar($linea['cantidad'])) {
+                $cantidadTexto = trim((string)$linea['cantidad']);
+            }
+
+            $idProducto = Validador::id($productoTexto);
+            $cantidad = Validador::entero($cantidadTexto, 1);
+
+            if ($idProducto === null || $cantidad === null) {
+                throw new ExcepcionValidacion(
+                    'Cada línea debe tener un producto válido y una cantidad entera mayor que cero.',
+                    'lineas'
+                );
+            }
+
+            $acumulada = ($cantidadesPorProducto[$idProducto] ?? 0) + $cantidad;
+            if ($acumulada > Entorno::ENTERO_MAXIMO) {
+                throw new ExcepcionValidacion('La cantidad solicitada supera el límite permitido.', 'lineas');
+            }
+
+            $cantidadesPorProducto[$idProducto] = $acumulada;
+        }
+
+        return $cantidadesPorProducto;
+    }
+
+    private function bloquearYValidarStock(array $cantidadesPorProducto): array
+    {
+        $idsOrdenados = array_keys($cantidadesPorProducto);
+        sort($idsOrdenados, SORT_NUMERIC);
+
+        $datosProductos = [];
+        foreach ($idsOrdenados as $idProducto) {
+            $producto = $this->productos->buscarParaBloqueo($idProducto);
+            if ($producto === null) {
+                throw new ExcepcionDominio(
+                    'Uno de los productos seleccionados ya no existe. Actualiza la página.'
+                );
+            }
+
+            if ((int)$producto['stock'] < $cantidadesPorProducto[$idProducto]) {
+                throw new ExcepcionDominio(
+                    'Las existencias cambiaron y no alcanzan para completar la venta. Revisa las cantidades e inténtalo de nuevo.'
+                );
+            }
+
+            $datosProductos[$idProducto] = $producto;
+        }
+
+        return $datosProductos;
+    }
+
+    private function validarFacturaParaCancelar(int $idFactura): void
     {
         $filaFactura = $this->facturas->buscarParaBloqueo($idFactura);
         if ($filaFactura === null) {
             throw new ExcepcionDominio('No existe esa factura; no se modificó el inventario.');
         }
 
-        $estadoFactura = (string)($filaFactura['estado_factura'] ?? '');
-        if ($estadoFactura !== Factura::ESTADO_PAGADO) {
-            $mensajeEstado = $estadoFactura === Factura::ESTADO_CANCELADO
-                ? 'Esta factura ya está cancelada; no se repuso el inventario otra vez.'
-                : 'Solo se pueden cancelar facturas con estado Pagado.';
-            throw new ExcepcionDominio($mensajeEstado);
+        $estado = (string)($filaFactura['estado_factura'] ?? '');
+        if ($estado === Factura::ESTADO_CANCELADO) {
+            throw new ExcepcionDominio('Esta factura ya está cancelada; no se repuso el inventario otra vez.');
+        }
+        if ($estado !== Factura::ESTADO_PAGADO) {
+            throw new ExcepcionDominio('Solo se pueden cancelar facturas con estado Pagado.');
         }
 
-        if (!Formateador::esFechaDeHoy((string)($filaFactura['fecha_factura'] ?? ''))) {
+        $fecha = (string)($filaFactura['fecha_factura'] ?? '');
+        if (!Formateador::esFechaDeHoy($fecha)) {
             throw new ExcepcionDominio(
                 'Solo se pueden cancelar facturas el mismo día de la venta; no se modificó el inventario.'
             );
         }
     }
 
-    /**
-     * @return array<int, int>
-     */
     private function agruparCantidadesDetalles(int $idFactura): array
     {
         $detalles = $this->facturas->obtenerDetalles($idFactura);
@@ -373,46 +336,37 @@ final class FacturaServicio
         foreach ($detalles as $detalle) {
             if ($detalle instanceof DetalleFactura) {
                 $idProducto = $detalle->idProducto();
-                $cantidadesPorProducto[$idProducto] = ($cantidadesPorProducto[$idProducto] ?? 0)
-                    + $detalle->cantidad();
+                $actual = $cantidadesPorProducto[$idProducto] ?? 0;
+                $cantidadesPorProducto[$idProducto] = $actual + $detalle->cantidad();
             }
         }
 
-        if ($cantidadesPorProducto === []) {
-            throw new ExcepcionDominio(
-                'La factura no tiene detalles; no se puede reponer el inventario.'
-            );
+        if (count($cantidadesPorProducto) === 0) {
+            throw new ExcepcionDominio('La factura no tiene detalles; no se puede reponer el inventario.');
         }
 
         return $cantidadesPorProducto;
     }
 
-    /**
-     * @param array<int, int> $cantidadesPorProducto
-     */
-    private function bloquearYReponerStock(array $cantidadesPorProducto): void
+    private function reponerStockDeFactura(array $cantidadesPorProducto): void
     {
         $idsOrdenados = array_keys($cantidadesPorProducto);
         sort($idsOrdenados, SORT_NUMERIC);
 
         foreach ($idsOrdenados as $idProducto) {
             if ($this->productos->buscarParaBloqueo($idProducto) === null) {
-                throw new ExcepcionDominio(
-                    'No se encontró un producto de la factura; no se aplicaron cambios.'
-                );
+                throw new ExcepcionDominio('No se encontró un producto de la factura; no se aplicaron cambios.');
             }
         }
 
         foreach ($idsOrdenados as $idProducto) {
             if (!$this->productos->reponerStock($idProducto, $cantidadesPorProducto[$idProducto])) {
-                throw new ExcepcionDominio(
-                    'No se encontró un producto de la factura; no se aplicaron cambios.'
-                );
+                throw new ExcepcionDominio('No se encontró un producto de la factura; no se aplicaron cambios.');
             }
         }
     }
 
-    private function iniciarTransaccionSiDisponible(): bool
+    private function iniciarTransaccion(): bool
     {
         if ($this->bd === null) {
             return false;
@@ -423,16 +377,16 @@ final class FacturaServicio
         return true;
     }
 
-    private function confirmarTransaccionSiIniciada(bool $transaccionIniciada): void
+    private function confirmarTransaccion(bool $iniciada): void
     {
-        if ($transaccionIniciada && $this->bd !== null) {
+        if ($iniciada && $this->bd !== null) {
             $this->bd->confirmar();
         }
     }
 
-    private function revertirTransaccionSegura(bool $transaccionIniciada, string $operacion): void
+    private function revertirTransaccion(bool $iniciada, string $operacion): void
     {
-        if (!$transaccionIniciada || $this->bd === null) {
+        if (!$iniciada || $this->bd === null) {
             return;
         }
 

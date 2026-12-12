@@ -1,12 +1,10 @@
 <?php
+// Entidad Cliente con sus datos y regla de eliminación.
+
 declare(strict_types=1);
 
 namespace LaUnica\Entidades;
 
-/**
- * Representa un cliente registrado en el sistema La Única.
- * Encapsula su documento único, nombre comercial, fecha de registro y conteo de facturas.
- */
 final class Cliente
 {
     private int $idCliente;
@@ -46,32 +44,26 @@ final class Cliente
         return $this->totalFacturas;
     }
 
-    /**
-     * Regla de dominio: un cliente solo puede eliminarse si no tiene facturas asociadas.
-     */
     public function puedeEliminarse(): bool
     {
         return $this->totalFacturas === 0;
     }
 
-    /**
-     * Reconstruye la entidad desde una fila asociativa devuelta por MySQL.
-     *
-     * @param array<string, mixed> $fila
-     */
     public static function desdeFila(array $fila): self
     {
+        $fecha = null;
+        if (isset($fila['fecha_registro'])) {
+            $fecha = (string)$fila['fecha_registro'];
+        }
+
         return new self(
             (int)$fila['id_cliente'],
             (string)$fila['nombre'],
-            isset($fila['fecha_registro']) ? (string)$fila['fecha_registro'] : null,
+            $fecha,
             (int)($fila['total_facturas'] ?? 0)
         );
     }
 
-    /**
-     * @return array{id_cliente: int, nombre: string, fecha_registro: ?string, total_facturas: int}
-     */
     public function aArreglo(): array
     {
         return [

@@ -1,11 +1,10 @@
 <?php
+// Entidad DetalleFactura que guarda cada producto vendido dentro de una factura.
+
 declare(strict_types=1);
 
 namespace LaUnica\Entidades;
 
-/**
- * Representa una línea histórica de factura con nombre, unidad y precio al momento de la venta.
- */
 final class DetalleFactura
 {
     private ?int $idDetalle;
@@ -74,16 +73,15 @@ final class DetalleFactura
         return round((float)$this->precioUnitario * $this->cantidad, 2);
     }
 
-    /**
-     * @param array<string, mixed> $fila
-     */
     public static function desdeFila(array $fila): self
     {
+        $idDetalle = isset($fila['id_detalle_factura']) ? (int)$fila['id_detalle_factura'] : null;
+        $idFactura = isset($fila['id_factura']) ? (int)$fila['id_factura'] : null;
         $nombre = (string)($fila['nombre_producto'] ?? $fila['producto'] ?? '');
 
         return new self(
-            isset($fila['id_detalle_factura']) ? (int)$fila['id_detalle_factura'] : null,
-            isset($fila['id_factura']) ? (int)$fila['id_factura'] : null,
+            $idDetalle,
+            $idFactura,
             (int)$fila['id_producto'],
             $nombre,
             (string)$fila['unidad_medida'],
@@ -92,9 +90,6 @@ final class DetalleFactura
         );
     }
 
-    /**
-     * @return array{id_detalle_factura: ?int, id_factura: ?int, id_producto: int, nombre_producto: string, unidad_medida: string, precio_unitario: string, cantidad: int, subtotal: float}
-     */
     public function aArreglo(): array
     {
         return [

@@ -1,11 +1,5 @@
 <?php
-/**
- * Archivo: errores.php
- * Módulo: Historial — log de errores.
- * Propósito: consultar los errores técnicos que registró ManejadorErrores en logs/errores.log.
- * Funcionamiento: delega en HistorialServicio (sin conexión a MySQL) para filtrar por fechas y
- * mostrar primero los más recientes. Solo consulta; no borra.
- */
+// Consulta del log local de errores técnicos sin depender de MySQL.
 
 declare(strict_types=1);
 
@@ -19,10 +13,8 @@ require __DIR__ . '/../config/conexion.php';
 $titulo = 'Log de errores';
 $seccionActiva = 'historial';
 $hoy = date('Y-m-d');
-$desde = Validador::leerTexto($_GET, 'desde');
-$desde = $desde !== '' ? $desde : $hoy;
-$hasta = Validador::leerTexto($_GET, 'hasta');
-$hasta = $hasta !== '' ? $hasta : $hoy;
+$desde = Validador::leerTexto($_GET, 'desde', $hoy);
+$hasta = Validador::leerTexto($_GET, 'hasta', $hoy);
 $errorFiltro = '';
 $errores = [];
 
