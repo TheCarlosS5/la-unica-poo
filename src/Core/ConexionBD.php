@@ -1,4 +1,6 @@
 <?php
+// Encapsula la conexión mysqli, transacciones y llamadas a procedimientos almacenados.
+
 declare(strict_types=1);
 
 namespace LaUnica\Core;
@@ -6,9 +8,6 @@ namespace LaUnica\Core;
 use mysqli;
 use mysqli_stmt;
 
-/**
- * Encapsula la conexión mysqli, transacciones y ejecución de procedimientos almacenados.
- */
 final class ConexionBD
 {
     private mysqli $mysqli;
@@ -59,12 +58,6 @@ final class ConexionBD
         return (int)$this->mysqli->insert_id;
     }
 
-    /**
-     * Ejecuta un procedimiento almacenado con parámetros y drena resultados adicionales de MySQL.
-     *
-     * @param array<int, mixed> $parametros
-     * @return array<int, array<string, mixed>>
-     */
     public function llamarProcedimiento(string $llamada, string $tipos = '', array $parametros = []): array
     {
         $sentencia = $this->preparar($llamada);
@@ -76,10 +69,13 @@ final class ConexionBD
 
             $sentencia->execute();
             $resultado = $sentencia->get_result();
-            $filas = $resultado ? $resultado->fetch_all(MYSQLI_ASSOC) : [];
+            $filas = [];
+
+            if ($resultado !== false) {
+                $filas = $resultado->fetch_all(MYSQLI_ASSOC);
+            }
 
             while ($sentencia->more_results() && $sentencia->next_result()) {
-                // Descarta el estado final que MySQL envía después del CALL.
             }
 
             return $filas;

@@ -1,16 +1,8 @@
 <?php
-/**
- * Archivo: acciones.php
- * Módulo: Historial — log general de acciones.
- * Propósito: consultar lo que se ha hecho en el aplicativo (registros, ediciones, eliminaciones,
- * facturas y cancelaciones) a través de HistorialServicio y AuditoriaRepositorio.
- * Funcionamiento: filtra por rango de fechas (por defecto, hoy) y por módulo. Solo consulta; no borra.
- */
+// Consulta del historial de acciones registradas en log_acciones.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Validador;
@@ -23,18 +15,15 @@ $titulo = 'Historial de acciones';
 $seccionActiva = 'historial';
 $modulos = HistorialServicio::MODULOS_VALIDOS;
 $hoy = date('Y-m-d');
-$desde = Validador::leerTexto($_GET, 'desde');
-$desde = $desde !== '' ? $desde : $hoy;
-$hasta = Validador::leerTexto($_GET, 'hasta');
-$hasta = $hasta !== '' ? $hasta : $hoy;
+$desde = Validador::leerTexto($_GET, 'desde', $hoy);
+$hasta = Validador::leerTexto($_GET, 'hasta', $hoy);
 $modulo = Validador::leerTexto($_GET, 'modulo');
 $errorFiltro = '';
 $errorLectura = false;
 $acciones = [];
 
 try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
-    $servicioHistorial = new HistorialServicio(new AuditoriaRepositorio($conexionBd));
+    $servicioHistorial = new HistorialServicio(new AuditoriaRepositorio($bd));
     $acciones = $servicioHistorial->consultarAcciones($desde, $hasta, $modulo);
 } catch (InvalidArgumentException $e) {
     $errorFiltro = $e->getMessage();

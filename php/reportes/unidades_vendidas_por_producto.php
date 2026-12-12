@@ -1,9 +1,5 @@
 <?php
-/**
- * Archivo: unidades_vendidas_por_producto.php
- * Módulo: Reportes — unidades vendidas por producto.
- * Propósito: mostrar qué productos se venden más en un rango de fechas.
- */
+// Reporte de unidades vendidas por producto en un rango de fechas.
 
 declare(strict_types=1);
 
@@ -18,8 +14,8 @@ require_once __DIR__ . '/datos_reportes.php';
 $titulo = 'Unidades vendidas por producto';
 $seccionActiva = 'reportes';
 $hoy = date('Y-m-d');
-$desde = Validador::leerTexto($_GET + ['desde' => $hoy], 'desde');
-$hasta = Validador::leerTexto($_GET + ['hasta' => $hoy], 'hasta');
+$desde = Validador::leerTexto($_GET, 'desde', $hoy);
+$hasta = Validador::leerTexto($_GET, 'hasta', $hoy);
 $errorFiltro = '';
 $errorLectura = false;
 $productos = [];

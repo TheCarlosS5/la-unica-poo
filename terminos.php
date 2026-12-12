@@ -1,15 +1,5 @@
 <?php
-/**
- * ==============================================================================
- * Sistema Web de Gestión Comercial e Inventario «La Única»
- * Archivo: terminos.php
- * Módulo: Portal de Acceso y Términos de Operación
- * Vinculación: Plan de Aseguramiento de la Calidad (PAC - Ficha 3407799)
- * Propósito: Presentar un recuadro interactivo paso a paso («Siguiente / Siguiente»)
- *            que permita visualizar y aceptar las políticas operativas del sistema
- *            de manera ágil, sin forzar lecturas ni tiempos de espera.
- * ==============================================================================
- */
+// Portal de bienvenida y aceptación de términos de operación.
 
 declare(strict_types=1);
 
@@ -24,7 +14,6 @@ ManejadorErrores::registrarHandlersGlobales();
 Seguridad::enviarEncabezadosHttp();
 Seguridad::iniciarSesion();
 
-// Comprobación de estado
 $terminosAceptados = Seguridad::terminosAceptados();
 $fueRechazado = isset($_GET['rechazado']) && $_GET['rechazado'] === '1';
 $tokenCsrf = Seguridad::obtenerTokenCsrf() ?? '';
@@ -763,7 +752,6 @@ $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
         if (nuevoPaso < 1 || nuevoPaso > totalPasos) return;
         pasoActual = nuevoPaso;
 
-        // Alternar secciones visibles
         var secciones = document.querySelectorAll('.paso-seccion');
         secciones.forEach(function(sec) {
             sec.classList.remove('activo');
@@ -772,19 +760,16 @@ $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
             }
         });
 
-        // Actualizar puntos de progreso
         var dots = document.querySelectorAll('.punto-dot');
         dots.forEach(function(dot) {
             var n = parseInt(dot.getAttribute('data-dot'), 10);
             dot.classList.toggle('activo', n === pasoActual);
         });
 
-        // Actualizar texto "Paso X de 5"
         if (textoPaso) {
             textoPaso.textContent = 'Paso ' + pasoActual + ' de ' + totalPasos;
         }
 
-        // Estado de botones Anterior / Siguiente / Aceptar
         if (btnAnterior) {
             btnAnterior.disabled = (pasoActual === 1);
         }
@@ -818,7 +803,6 @@ $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
         });
     }
 
-    // Navegación con teclado (Flecha Derecha / Flecha Izquierda)
     document.addEventListener('keydown', function(e) {
         if (e.key === 'ArrowRight' && pasoActual < totalPasos) {
             actualizarPaso(pasoActual + 1);
@@ -827,14 +811,13 @@ $versionSoftware = 'Portal de acceso (SRS 1.6 - PAC 2.0 - Ficha 3407799)';
         }
     });
 
-    // Desplegable opcional de lectura completa
     var btnToggle = document.getElementById('btnToggleDetalle');
     var cajaDetalle = document.getElementById('cajaDetalleCompleto');
     if (btnToggle && cajaDetalle) {
         btnToggle.addEventListener('click', function() {
             var abierto = cajaDetalle.classList.toggle('abierto');
-            btnToggle.textContent = abierto 
-                ? 'Ocultar texto legal completo' 
+            btnToggle.textContent = abierto
+                ? 'Ocultar texto legal completo'
                 : 'Ver texto legal completo y trazabilidad PAC (10 artículos)';
         });
     }

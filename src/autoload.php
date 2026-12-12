@@ -1,19 +1,17 @@
 <?php
-/**
- * Autocargador PSR-4 nativo (sin Composer) para el namespace LaUnica\.
- */
+// Autocargador PSR-4 para las clases del namespace LaUnica.
 
 declare(strict_types=1);
 
-spl_autoload_register(static function (string $clase): void {
+spl_autoload_register(function (string $clase): void {
     $prefijo = 'LaUnica\\';
-    $longitud = strlen($prefijo);
 
-    if (strncmp($prefijo, $clase, $longitud) !== 0) {
+    if (!str_starts_with($clase, $prefijo)) {
         return;
     }
 
-    $rutaRelativa = str_replace('\\', DIRECTORY_SEPARATOR, substr($clase, $longitud));
+    $rutaClase = substr($clase, strlen($prefijo));
+    $rutaRelativa = str_replace('\\', DIRECTORY_SEPARATOR, $rutaClase);
     $archivo = __DIR__ . DIRECTORY_SEPARATOR . $rutaRelativa . '.php';
 
     if (is_file($archivo)) {

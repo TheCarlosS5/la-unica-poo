@@ -1,63 +1,56 @@
 <?php
+// Clase base con utilidades SQL preparadas para todos los repositorios.
+
 declare(strict_types=1);
 
 namespace LaUnica\Repositorios;
 
 use LaUnica\Core\ConexionBD;
+use LaUnica\Core\Validador;
 use mysqli_stmt;
+use Throwable;
 
-/**
- * Base común para repositorios SQL con consultas preparadas y cierre seguro de sentencias.
- */
 abstract class RepositorioBase
 {
-    public function __construct(protected ConexionBD $bd)
+    protected ConexionBD $bd;
+
+    public function __construct(ConexionBD $bd)
     {
+        $this->bd = $bd;
     }
 
-    /**
-     * Ejecuta una consulta y devuelve una única fila asociativa o null.
-     *
-     * @param array<int, mixed> $parametros
-     * @return array<string, mixed>|null
-     */
     protected function consultarUno(string $sql, string $tipos = '', array $parametros = []): ?array
     {
         $sentencia = $this->prepararYEjecutar($sql, $tipos, $parametros);
 
         try {
             $fila = $sentencia->get_result()->fetch_assoc();
+            if ($fila === null) {
+                return null;
+            }
 
-            return $fila !== null ? $fila : null;
+            return $fila;
         } finally {
             $sentencia->close();
         }
     }
 
-    /**
-     * Ejecuta una consulta y devuelve todas las filas asociativas.
-     *
-     * @param array<int, mixed> $parametros
-     * @return array<int, array<string, mixed>>
-     */
     protected function consultarTodos(string $sql, string $tipos = '', array $parametros = []): array
     {
         $sentencia = $this->prepararYEjecutar($sql, $tipos, $parametros);
 
         try {
             $resultado = $sentencia->get_result();
+            if ($resultado === false) {
+                return [];
+            }
 
-            return $resultado ? $resultado->fetch_all(MYSQLI_ASSOC) : [];
+            return $resultado->fetch_all(MYSQLI_ASSOC);
         } finally {
             $sentencia->close();
         }
     }
 
-    /**
-     * Ejecuta INSERT, UPDATE o DELETE y devuelve el número de filas afectadas.
-     *
-     * @param array<int, mixed> $parametros
-     */
     protected function ejecutarEscritura(string $sql, string $tipos = '', array $parametros = []): int
     {
         $sentencia = $this->prepararYEjecutar($sql, $tipos, $parametros);
@@ -69,11 +62,6 @@ abstract class RepositorioBase
         }
     }
 
-    /**
-     * Ejecuta un INSERT con clave autoincremental y devuelve el ID generado.
-     *
-     * @param array<int, mixed> $parametros
-     */
     protected function ejecutarInsercion(string $sql, string $tipos = '', array $parametros = []): int
     {
         $sentencia = $this->prepararYEjecutar($sql, $tipos, $parametros);
@@ -85,23 +73,11 @@ abstract class RepositorioBase
         }
     }
 
-    /**
-     * Valida si un término textual representa un entero positivo dentro del rango INT de MySQL.
-     */
     protected static function extraerIdValido(string $termino): ?int
     {
-        $numero = filter_var(
-            trim($termino),
-            FILTER_VALIDATE_INT,
-            ['options' => ['min_range' => 1, 'max_range' => 2147483647]]
-        );
-
-        return $numero === false ? null : $numero;
+        return Validador::id(trim($termino));
     }
 
-    /**
-     * @param array<int, mixed> $parametros
-     */
     private function prepararYEjecutar(string $sql, string $tipos = '', array $parametros = []): mysqli_stmt
     {
         $sentencia = $this->bd->preparar($sql);
@@ -114,7 +90,7 @@ abstract class RepositorioBase
             $sentencia->execute();
 
             return $sentencia;
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             $sentencia->close();
             throw $e;
         }

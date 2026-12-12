@@ -1,30 +1,23 @@
 <?php
+// Exporta tablas de reportes a archivos CSV seguros para hojas de cálculo.
+
 declare(strict_types=1);
 
 namespace LaUnica\Servicios;
 
-/**
- * Exporta tablas de reportes a CSV en UTF-8 (con BOM) usando punto y coma y protección contra fórmulas.
- */
 final class ExportadorCsv
 {
     private const BOM_UTF8 = "\xEF\xBB\xBF";
     private const SEPARADOR = ';';
     private const FIN_LINEA = "\r\n";
 
-    /**
-     * Si la petición solicita ?formato=csv, envía la descarga y finaliza la ejecución.
-     *
-     * @param array<int, array<string, string>> $columnas
-     * @param array<int, array<string, mixed>> $filas
-     */
     public static function exportarSiSolicitado(
         string $nombreArchivo,
         array $columnas,
         array $filas,
         bool $disponible
     ): void {
-        if (($_GET['formato'] ?? null) !== 'csv') {
+        if (($_GET['formato'] ?? '') !== 'csv') {
             return;
         }
 
@@ -33,7 +26,10 @@ final class ExportadorCsv
             exit('El reporte no está disponible con estos filtros.');
         }
 
-        $nombreSeguro = preg_replace('/[^a-zA-Z0-9_-]+/', '-', $nombreArchivo) ?: 'reporte';
+        $nombreSeguro = preg_replace('/[^a-zA-Z0-9_-]+/', '-', $nombreArchivo);
+        if ($nombreSeguro === null || $nombreSeguro === '') {
+            $nombreSeguro = 'reporte';
+        }
 
         header('Content-Type: text/csv; charset=UTF-8');
         header('Content-Disposition: attachment; filename="' . $nombreSeguro . '.csv"');
@@ -53,12 +49,6 @@ final class ExportadorCsv
         exit;
     }
 
-    /**
-     * Genera el contenido CSV completo en memoria (útil para pruebas automatizadas).
-     *
-     * @param array<int, array<string, string>> $columnas
-     * @param array<int, array<string, mixed>> $filas
-     */
     public static function construirContenido(array $columnas, array $filas): string
     {
         $flujo = fopen('php://temp', 'w+b');
@@ -77,40 +67,45 @@ final class ExportadorCsv
         }
     }
 
-    /**
-     * Escribe encabezados y filas en un recurso de flujo abierto.
-     *
-     * @param resource $flujo
-     * @param array<int, array<string, string>> $columnas
-     * @param array<int, array<string, mixed>> $filas
-     */
     public static function escribirEnFlujo($flujo, array $columnas, array $filas): void
     {
         fwrite($flujo, self::BOM_UTF8);
-        fputcsv($flujo, array_column($columnas, 'titulo'), self::SEPARADOR, '"', '', self::FIN_LINEA);
+
+        $encabezados = [];
+        foreach ($columnas as $columna) {
+            $encabezados[] = $columna['titulo'];
+        }
+        fputcsv($flujo, $encabezados, self::SEPARADOR, '"', '', self::FIN_LINEA);
 
         foreach ($filas as $fila) {
             $valores = [];
             foreach ($columnas as $columna) {
                 $campo = $columna['campo'] ?? '';
                 $tipo = $columna['tipo'] ?? '';
-                $valores[] = self::sanitizarCelda((string)($fila[$campo] ?? ''), $tipo);
+                $valorTexto = (string)($fila[$campo] ?? '');
+                $valores[] = self::sanitizarCelda($valorTexto, $tipo);
             }
             fputcsv($flujo, $valores, self::SEPARADOR, '"', '', self::FIN_LINEA);
         }
     }
 
-    /**
-     * Normaliza moneda (coma decimal) y protege cadenas que inicien con caracteres de fórmula.
-     */
     public static function sanitizarCelda(string $valor, string $tipo = ''): string
     {
         if ($tipo === 'moneda') {
             return str_replace('.', ',', $valor);
         }
 
-        if (preg_match('/^[\p{Z}\s]*[=+\-@\t\r\n]/u', $valor) === 1) {
-            // Las hojas de cálculo deben abrir el texto literal sin evaluarlo como fórmula.
+        if ($valor === '') {
+            return '';
+        }
+
+        $primerCaracter = $valor[0];
+        if (in_array($primerCaracter, ["\t", "\r", "\n"], true)) {
+            return "'" . $valor;
+        }
+
+        $sinEspacios = ltrim($valor);
+        if ($sinEspacios !== '' && in_array($sinEspacios[0], ['=', '+', '-', '@'], true)) {
             return "'" . $valor;
         }
 

@@ -1,16 +1,8 @@
 <?php
-/**
- * Archivo: cancelar_factura.php
- * Módulo: Facturas — cancelación.
- * Propósito: confirmar y ejecutar la cancelación de una factura Pagado del mismo día vía FacturaServicio.
- * Puntos clave: exige POST y CSRF, muestra confirmación con motivo obligatorio (1..160),
- * delega la transacción y reposición de stock al servicio y redirige con HTTP 303 + flash.
- */
+// Confirmación con motivo obligatorio y cancelación de una factura del mismo día.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -23,6 +15,20 @@ use LaUnica\Repositorios\ProductoRepositorio;
 use LaUnica\Servicios\FacturaServicio;
 
 require __DIR__ . '/../config/conexion.php';
+
+function redirigirConResultado(int $id, bool $exito, string $mensaje): void
+{
+    if (Seguridad::iniciarSesion()) {
+        $_SESSION['resultado_cancelacion_factura'] = [
+            'id' => $id,
+            'exito' => $exito,
+            'mensaje' => $mensaje,
+        ];
+    }
+
+    header('Location: imprimir_factura.php?id=' . $id, true, 303);
+    exit;
+}
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     header('Allow: POST');
@@ -41,55 +47,29 @@ if (!Seguridad::validarTokenCsrf($_POST['csrf_token'] ?? null)) {
     exit('No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.');
 }
 
-$redirigirConResultado = static function (int $id, bool $exito, string $mensaje): never {
-    if (Seguridad::iniciarSesion()) {
-        $_SESSION['resultado_cancelacion_factura'] = [
-            'id' => $id,
-            'exito' => $exito,
-            'mensaje' => $mensaje,
-        ];
-    }
-    header('Location: imprimir_factura.php?id=' . $id, true, 303);
-    exit;
-};
-
-try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
-    $servicioFacturas = new FacturaServicio(
-        $conexionBd,
-        new FacturaRepositorio($conexionBd),
-        new ClienteRepositorio($conexionBd),
-        new ProductoRepositorio($conexionBd),
-        new AuditoriaRepositorio($conexionBd)
-    );
-} catch (Throwable $e) {
-    ManejadorErrores::registrar('cancelar_factura', $e);
-    $redirigirConResultado($idFactura, false, 'No se pudo cargar la factura.');
-}
+$servicioFacturas = new FacturaServicio(
+    $bd,
+    new FacturaRepositorio($bd),
+    new ClienteRepositorio($bd),
+    new ProductoRepositorio($bd),
+    new AuditoriaRepositorio($bd)
+);
 
 $motivo = Validador::leerTexto($_POST, 'motivo');
-$esConfirmado = (($_POST['confirmar'] ?? '') === 'si');
+$esConfirmado = ($_POST['confirmar'] ?? '') === 'si';
 $errorMotivo = $esConfirmado && ($motivo === '' || Validador::longitud($motivo) > 160);
 
-// Primer paso: sin confirmar=si (o con motivo inválido) se muestra la pantalla de confirmación.
 if (!$esConfirmado || $errorMotivo) {
     try {
         $factura = $servicioFacturas->obtenerResumenCancelacion($idFactura);
     } catch (ExcepcionDominio $e) {
-        $redirigirConResultado($idFactura, false, $e->getMessage());
+        redirigirConResultado($idFactura, false, $e->getMessage());
     } catch (Throwable $e) {
         ManejadorErrores::registrar('confirmar_cancelacion_factura', $e);
-        $redirigirConResultado($idFactura, false, 'No se pudo cargar la factura.');
+        redirigirConResultado($idFactura, false, 'No se pudo cargar la factura.');
     }
 
-    $fechaTexto = (string)($factura['fecha_factura'] ?? '');
-    try {
-        $fechaConfirmacion = $fechaTexto !== ''
-            ? (new DateTimeImmutable($fechaTexto))->format('d/m/Y H:i')
-            : 'Sin fecha registrada';
-    } catch (Throwable) {
-        $fechaConfirmacion = $fechaTexto;
-    }
+    $fechaConfirmacion = Formateador::fechaHora($factura['fecha_factura'] ?? null);
 
     $titulo = 'Cancelar factura';
     $seccionActiva = 'facturas';
@@ -180,10 +160,10 @@ if (!$esConfirmado || $errorMotivo) {
 
 try {
     $servicioFacturas->cancelarFactura($idFactura, $motivo);
-    $redirigirConResultado($idFactura, true, 'Factura cancelada. Se repuso el inventario.');
+    redirigirConResultado($idFactura, true, 'Factura cancelada. Se repuso el inventario.');
 } catch (ExcepcionDominio $e) {
-    $redirigirConResultado($idFactura, false, $e->getMessage());
+    redirigirConResultado($idFactura, false, $e->getMessage());
 } catch (Throwable $e) {
     ManejadorErrores::registrar('cancelar_factura', $e);
-    $redirigirConResultado($idFactura, false, 'No se pudo cancelar la factura. No se aplicaron cambios; inténtalo de nuevo.');
+    redirigirConResultado($idFactura, false, 'No se pudo cancelar la factura. No se aplicaron cambios; inténtalo de nuevo.');
 }

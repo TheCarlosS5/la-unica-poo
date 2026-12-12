@@ -1,16 +1,8 @@
 <?php
-/**
- * Archivo: crear_cliente.php
- * Módulo: Clientes — alta.
- * Propósito: registrar un cliente con su documento (id_cliente) y nombre mediante ClienteServicio.
- * Puntos clave: exige CSRF en POST, valida reglas en el servicio y redirige con HTTP 303 en éxito.
- * El formulario conserva los datos ante errores.
- */
+// Formulario de registro de un nuevo cliente.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -26,7 +18,7 @@ require __DIR__ . '/../config/conexion.php';
 $titulo = 'Crear cliente';
 $seccionActiva = 'clientes';
 $tokenCsrf = Seguridad::obtenerTokenCsrf();
-$mensajeExito = (($_GET['creado'] ?? '') === '1') ? 'Cliente creado correctamente.' : '';
+$mensajeExito = ($_GET['creado'] ?? '') === '1' ? 'Cliente creado correctamente.' : '';
 $mensajeError = '';
 $campoError = '';
 
@@ -42,10 +34,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $mensajeError = 'No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.';
     } else {
         try {
-            $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
             $servicioClientes = new ClienteServicio(
-                new ClienteRepositorio($conexionBd),
-                new AuditoriaRepositorio($conexionBd)
+                new ClienteRepositorio($bd),
+                new AuditoriaRepositorio($bd)
             );
             $servicioClientes->crear($idCliente, $nombreCliente);
 

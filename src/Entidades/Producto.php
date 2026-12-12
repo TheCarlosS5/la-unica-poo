@@ -1,17 +1,14 @@
 <?php
+// Entidad Producto con sus reglas de inventario y eliminación.
+
 declare(strict_types=1);
 
 namespace LaUnica\Entidades;
 
 use LaUnica\Core\Entorno;
 
-/**
- * Representa un producto del catálogo comercial y su inventario vigente.
- */
 final class Producto
 {
-    private const STOCK_BAJO_DEFECTO = 5;
-
     private ?int $idProducto;
     private string $nombre;
     private string $unidadMedida;
@@ -70,31 +67,25 @@ final class Producto
         return $this->stock <= 0;
     }
 
-    /**
-     * Indica si el stock está en umbral bajo (1..STOCK_BAJO) o agotado (<= STOCK_BAJO).
-     */
     public function tieneStockBajo(): bool
     {
-        $umbral = class_exists(Entorno::class) ? Entorno::STOCK_BAJO : self::STOCK_BAJO_DEFECTO;
-
-        return $this->stock <= $umbral;
+        return $this->stock <= Entorno::STOCK_BAJO;
     }
 
-    /**
-     * Regla de dominio: un producto solo se elimina si no aparece en detalle_facturas.
-     */
     public function puedeEliminarse(): bool
     {
         return $this->totalDetalles === 0;
     }
 
-    /**
-     * @param array<string, mixed> $fila
-     */
     public static function desdeFila(array $fila): self
     {
+        $id = null;
+        if (isset($fila['id_producto'])) {
+            $id = (int)$fila['id_producto'];
+        }
+
         return new self(
-            isset($fila['id_producto']) ? (int)$fila['id_producto'] : null,
+            $id,
             (string)$fila['nombre'],
             (string)$fila['unidad_medida'],
             (int)$fila['stock'],
@@ -103,9 +94,6 @@ final class Producto
         );
     }
 
-    /**
-     * @return array{id_producto: ?int, nombre: string, unidad_medida: string, stock: int, precio_unitario: string, total_detalles: int}
-     */
     public function aArreglo(): array
     {
         return [

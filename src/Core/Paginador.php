@@ -1,48 +1,45 @@
 <?php
+// Paginación de consultas SQL en bloques de 25 registros y navegación HTML.
+
 declare(strict_types=1);
 
 namespace LaUnica\Core;
 
-/**
- * Pagina consultas SQL en bloques de 25 filas y renderiza controles conservando filtros.
- */
 final class Paginador
 {
     public const FILAS_POR_PAGINA = 25;
 
-    public function __construct(private ConexionBD $bd)
+    private ConexionBD $bd;
+
+    public function __construct(ConexionBD $bd)
     {
+        $this->bd = $bd;
     }
 
-    /**
-     * Ejecuta una consulta paginada y devuelve filas, total, página actual y total de páginas.
-     *
-     * @param array<int, mixed> $parametros
-     * @return array{filas: array<int, array<string, mixed>>, total: int, pagina: int, paginas: int}
-     */
     public function consultarPagina(
         string $sql,
         string $tipos = '',
         array $parametros = [],
         int $paginaSolicitada = 1
     ): array {
-        $conteo = $this->bd->preparar('SELECT COUNT(*) AS total FROM (' . $sql . ') AS listado');
-        try {
-            if ($tipos !== '') {
-                $conteo->bind_param($tipos, ...$parametros);
-            }
-            $conteo->execute();
-            $filaConteo = $conteo->get_result()->fetch_assoc();
-            $total = (int)($filaConteo['total'] ?? 0);
-        } finally {
-            $conteo->close();
+        $total = $this->contarRegistros($sql, $tipos, $parametros);
+        $paginas = (int)ceil($total / self::FILAS_POR_PAGINA);
+        if ($paginas < 1) {
+            $paginas = 1;
         }
 
-        $paginas = max(1, (int)ceil($total / self::FILAS_POR_PAGINA));
-        $pagina = min(max(1, $paginaSolicitada), $paginas);
-        $offset = ($pagina - 1) * self::FILAS_POR_PAGINA;
+        $pagina = $paginaSolicitada;
+        if ($pagina < 1) {
+            $pagina = 1;
+        }
+        if ($pagina > $paginas) {
+            $pagina = $paginas;
+        }
 
-        $consulta = $this->bd->preparar($sql . ' LIMIT ' . self::FILAS_POR_PAGINA . ' OFFSET ' . $offset);
+        $offset = ($pagina - 1) * self::FILAS_POR_PAGINA;
+        $sqlPaginado = $sql . ' LIMIT ' . self::FILAS_POR_PAGINA . ' OFFSET ' . $offset;
+        $consulta = $this->bd->preparar($sqlPaginado);
+
         try {
             if ($tipos !== '') {
                 $consulta->bind_param($tipos, ...$parametros);
@@ -61,53 +58,63 @@ final class Paginador
         ];
     }
 
-    /**
-     * Genera el bloque HTML de navegación entre páginas preservando los filtros buscar y fecha.
-     *
-     * @param array{total: int, pagina: int, paginas: int}|null $datos
-     * @param array<string, mixed> $filtrosGet
-     */
     public static function renderizar(?array $datos, array $filtrosGet = []): string
     {
-        if (!$datos) {
+        if ($datos === null) {
             return '';
         }
 
+        $total = (int)$datos['total'];
+        $pagina = (int)$datos['pagina'];
+        $paginas = (int)$datos['paginas'];
+
         $filtros = [];
-        foreach (['buscar', 'fecha'] as $campo) {
-            if (isset($filtrosGet[$campo]) && is_string($filtrosGet[$campo])) {
-                $valor = trim($filtrosGet[$campo]);
-                if ($valor !== '') {
-                    $filtros[$campo] = $valor;
-                }
-            }
+        $buscar = Validador::leerTexto($filtrosGet, 'buscar');
+        if ($buscar !== '') {
+            $filtros['buscar'] = $buscar;
+        }
+        $fecha = Validador::leerTexto($filtrosGet, 'fecha');
+        if ($fecha !== '') {
+            $filtros['fecha'] = $fecha;
         }
 
-        $html = '<nav class="paginacion" aria-label="Páginas del listado"><span>'
-            . (int)$datos['total']
-            . ' registros · Página '
-            . (int)$datos['pagina']
-            . ' de '
-            . (int)$datos['paginas']
-            . '</span>';
+        $html = '<nav class="paginacion" aria-label="Páginas del listado">';
+        $html .= '<span>' . $total . ' registros · Página ' . $pagina . ' de ' . $paginas . '</span>';
 
-        foreach ([-1 => 'Anterior', 1 => 'Siguiente'] as $salto => $etiqueta) {
-            $destino = (int)$datos['pagina'] + $salto;
-            if ($destino >= 1 && $destino <= (int)$datos['paginas']) {
-                $query = http_build_query($filtros + ['pagina' => $destino]);
-                $html .= '<a class="boton secundario" href="?' . self::escapar($query) . '">' . $etiqueta . '</a>';
-            }
+        if ($pagina > 1) {
+            $parametrosAnterior = $filtros;
+            $parametrosAnterior['pagina'] = $pagina - 1;
+            $urlAnterior = http_build_query($parametrosAnterior);
+            $html .= '<a class="boton secundario" href="?' . Formateador::escapar($urlAnterior) . '">Anterior</a>';
         }
 
-        return $html . '</nav>';
+        if ($pagina < $paginas) {
+            $parametrosSiguiente = $filtros;
+            $parametrosSiguiente['pagina'] = $pagina + 1;
+            $urlSiguiente = http_build_query($parametrosSiguiente);
+            $html .= '<a class="boton secundario" href="?' . Formateador::escapar($urlSiguiente) . '">Siguiente</a>';
+        }
+
+        $html .= '</nav>';
+
+        return $html;
     }
 
-    private static function escapar(string $valor): string
+    private function contarRegistros(string $sql, string $tipos, array $parametros): int
     {
-        if (class_exists(Formateador::class)) {
-            return Formateador::escapar($valor);
-        }
+        $sqlConteo = 'SELECT COUNT(*) AS total FROM (' . $sql . ') AS listado';
+        $conteo = $this->bd->preparar($sqlConteo);
 
-        return htmlspecialchars($valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        try {
+            if ($tipos !== '') {
+                $conteo->bind_param($tipos, ...$parametros);
+            }
+            $conteo->execute();
+            $fila = $conteo->get_result()->fetch_assoc();
+
+            return (int)($fila['total'] ?? 0);
+        } finally {
+            $conteo->close();
+        }
     }
 }

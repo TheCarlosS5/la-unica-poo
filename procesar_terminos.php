@@ -1,10 +1,5 @@
 <?php
-/**
- * Archivo: procesar_terminos.php
- * Módulo: Procesamiento de aceptación de términos y condiciones.
- * Propósito: Gestionar la acción del usuario (Aceptar o Rechazar) mediante POST y CSRF,
- *            establecer o revocar la sesión y cookie de permanencia, y redirigir con HTTP 303.
- */
+// Procesa la aceptación o rechazo de términos de uso mediante POST y CSRF.
 
 declare(strict_types=1);
 
@@ -17,24 +12,28 @@ Entorno::inicializar();
 Seguridad::enviarEncabezadosHttp();
 Seguridad::iniciarSesion();
 
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+$metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if ($metodo !== 'POST') {
     header('Allow: POST');
     http_response_code(405);
     exit('Método no permitido.');
 }
 
-if (!Seguridad::validarTokenCsrf($_POST['csrf_token'] ?? null)) {
+$token = $_POST['csrf_token'] ?? null;
+if (!Seguridad::validarTokenCsrf($token)) {
     http_response_code(403);
     exit('Solicitud no válida. Actualiza la página de términos.');
 }
 
-$acciones = (int)isset($_POST['aceptar']) + (int)isset($_POST['rechazar']);
-if ($acciones !== 1) {
+$acepto = isset($_POST['aceptar']);
+$rechazo = isset($_POST['rechazar']);
+
+if ($acepto === $rechazo) {
     http_response_code(400);
     exit('Selecciona una sola acción.');
 }
 
-if (isset($_POST['aceptar'])) {
+if ($acepto) {
     Seguridad::aceptarTerminos();
     header('Location: main.php', true, 303);
     exit;

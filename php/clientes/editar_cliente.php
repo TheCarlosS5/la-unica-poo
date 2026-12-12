@@ -1,15 +1,8 @@
 <?php
-/**
- * Archivo: editar_cliente.php
- * Módulo: Clientes — edición.
- * Propósito: consultar un cliente por ID y permitir la actualización de su nombre vía ClienteServicio.
- * Puntos clave: el ID y la fecha de registro son de solo consulta; únicamente se modifica el nombre.
- */
+// Formulario para editar el nombre de un cliente existente.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -36,10 +29,9 @@ if ($idCliente === null) {
 }
 
 try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
     $servicioClientes = new ClienteServicio(
-        new ClienteRepositorio($conexionBd),
-        new AuditoriaRepositorio($conexionBd)
+        new ClienteRepositorio($bd),
+        new AuditoriaRepositorio($bd)
     );
     $cliente = $servicioClientes->obtener($idCliente);
 } catch (Throwable $e) {

@@ -1,15 +1,5 @@
 <?php
-/**
- * Archivo: menu.php
- * Módulo: Plantilla compartida de navegación.
- * Propósito: construir la cabecera, el menú lateral y el contenedor principal que usan las vistas.
- * Funcionamiento: consume las variables de título/sección preparadas por cada módulo, identifica
- * la página actual y renderiza enlaces con estado activo.
- * Puntos clave:
- * - Se incluye después de preparar los datos de la página.
- * - Escapa valores dinámicos con Formateador::escapar() y define el inicio de <main>; pie.php lo cierra.
- * - Carga CSS, fuentes locales, favicon y controles accesibles del menú.
- */
+// Plantilla compartida de cabecera y menú lateral de navegación.
 
 declare(strict_types=1);
 

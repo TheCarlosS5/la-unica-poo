@@ -1,16 +1,8 @@
 <?php
-/**
- * Archivo: crear_factura.php
- * Módulo: Facturas — registro de ventas.
- * Propósito: crear una factura con cliente y líneas de productos delegando en FacturaServicio.
- * Puntos clave: exige CSRF en POST, delega transacción y bloqueo ordenado al servicio,
- * conserva sesión flash factura_creada y redirección HTTP 303 en éxito.
- */
+// Formulario de registro de ventas con cliente y múltiples líneas de productos.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -24,6 +16,33 @@ use LaUnica\Repositorios\ProductoRepositorio;
 use LaUnica\Servicios\FacturaServicio;
 
 require __DIR__ . '/../config/conexion.php';
+
+function renderizarOpcionesProductos(array $productos, string $idSeleccionado = ''): string
+{
+    $html = '<option value="">Selecciona un producto</option>';
+
+    foreach ($productos as $producto) {
+        $id = (string)$producto->id();
+        $stock = $producto->stock();
+        $precio = $producto->precioUnitario();
+        $etiqueta = $producto->nombre() . ' · ' . $producto->unidadMedida() . ' · '
+            . Formateador::monedaCop($precio) . ' · existencias disponibles: ' . $stock;
+
+        $atributos = '';
+        if ($id === $idSeleccionado) {
+            $atributos .= ' selected';
+        }
+        if ($producto->estaAgotado()) {
+            $atributos .= ' disabled';
+        }
+
+        $html .= '<option value="' . Formateador::escapar($id) . '" data-stock="' . $stock
+            . '" data-precio="' . Formateador::escapar($precio) . '"' . $atributos . '>'
+            . Formateador::escapar($etiqueta) . '</option>';
+    }
+
+    return $html;
+}
 
 $titulo = 'Crear factura';
 $seccionActiva = 'facturas';
@@ -46,21 +65,13 @@ if (Seguridad::iniciarSesion() && isset($_SESSION['factura_creada']) && is_array
         . Formateador::monedaCop($facturaCreada['total'] ?? '0.00') . '.';
 }
 
-$servicioFacturas = null;
-try {
-    $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
-    $servicioFacturas = new FacturaServicio(
-        $conexionBd,
-        new FacturaRepositorio($conexionBd),
-        new ClienteRepositorio($conexionBd),
-        new ProductoRepositorio($conexionBd),
-        new AuditoriaRepositorio($conexionBd)
-    );
-} catch (Throwable $e) {
-    ManejadorErrores::registrar('cargar_catalogos_factura', $e);
-    $errorCatalogo = true;
-    $mensajeError = 'No se pudieron cargar los clientes y productos. Recarga la página o verifica la conexión.';
-}
+$servicioFacturas = new FacturaServicio(
+    $bd,
+    new FacturaRepositorio($bd),
+    new ClienteRepositorio($bd),
+    new ProductoRepositorio($bd),
+    new AuditoriaRepositorio($bd)
+);
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $clienteSeleccionado = Validador::leerTexto($_POST, 'id_cliente');
@@ -68,22 +79,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $productosEntrada = (array)($_POST['id_producto'] ?? []);
     $cantidadesEntrada = (array)($_POST['cantidad'] ?? []);
     $lineasEnviar = [];
+
     foreach ($productosEntrada as $indice => $productoEntrada) {
+        $idTexto = is_scalar($productoEntrada) ? trim((string)$productoEntrada) : '';
+        $cantidadTexto = '';
+        if (isset($cantidadesEntrada[$indice]) && is_scalar($cantidadesEntrada[$indice])) {
+            $cantidadTexto = trim((string)$cantidadesEntrada[$indice]);
+        }
+
         $lineasEnviar[] = [
-            'id_producto' => is_scalar($productoEntrada) ? trim((string)$productoEntrada) : '',
-            'cantidad' => isset($cantidadesEntrada[$indice]) && is_scalar($cantidadesEntrada[$indice])
-                ? trim((string)$cantidadesEntrada[$indice])
-                : '',
+            'id_producto' => $idTexto,
+            'cantidad' => $cantidadTexto,
         ];
     }
-    $lineasFormulario = $lineasEnviar !== []
-        ? $lineasEnviar
-        : [['id_producto' => '', 'cantidad' => '1']];
+
+    if (count($lineasEnviar) > 0) {
+        $lineasFormulario = $lineasEnviar;
+    }
 
     if (!Seguridad::validarTokenCsrf($_POST['csrf_token'] ?? null)) {
         http_response_code(403);
         $mensajeError = 'No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.';
-    } elseif ($servicioFacturas !== null) {
+    } else {
         try {
             $resultado = $servicioFacturas->registrarVenta($clienteSeleccionado, $lineasEnviar);
             if (Seguridad::iniciarSesion()) {
@@ -104,35 +121,24 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
-if ($servicioFacturas !== null) {
-    try {
-        $datosFormulario = $servicioFacturas->obtenerDatosFormularioVenta();
-        $clientes = $datosFormulario['clientes'];
-        $productos = $datosFormulario['productos'];
-        $productosDisponibles = $datosFormulario['productos_disponibles'];
-    } catch (Throwable $e) {
-        ManejadorErrores::registrar('cargar_catalogos_factura', $e);
-        $errorCatalogo = true;
-        $mensajeError = 'No se pudieron cargar los clientes y productos. Recarga la página o verifica la conexión.';
-        $clientes = [];
-        $productos = [];
-        $productosDisponibles = 0;
-    }
+try {
+    $datosFormulario = $servicioFacturas->obtenerDatosFormularioVenta();
+    $clientes = $datosFormulario['clientes'];
+    $productos = $datosFormulario['productos'];
+    $productosDisponibles = $datosFormulario['productos_disponibles'];
+} catch (Throwable $e) {
+    ManejadorErrores::registrar('cargar_catalogos_factura', $e);
+    $errorCatalogo = true;
+    $mensajeError = 'No se pudieron cargar los clientes y productos. Recarga la página o verifica la conexión.';
+    $clientes = [];
+    $productos = [];
+    $productosDisponibles = 0;
 }
 
-$opcionesProductos = '<option value="">Selecciona un producto</option>';
-foreach ($productos as $producto) {
-    $idProducto = (int)$producto->id();
-    $stockProducto = $producto->stock();
-    $etiqueta = $producto->nombre() . ' · ' . $producto->unidadMedida() . ' · '
-        . Formateador::monedaCop($producto->precioUnitario()) . ' · existencias disponibles: ' . $stockProducto;
-    $opcionesProductos .= '<option value="' . $idProducto . '" data-stock="' . $stockProducto
-        . '" data-precio="' . Formateador::escapar($producto->precioUnitario()) . '"'
-        . ($producto->estaAgotado() ? ' disabled' : '') . '>' . Formateador::escapar($etiqueta) . '</option>';
-}
-
+$opcionesProductos = renderizarOpcionesProductos($productos);
 $errorCliente = !$errorCatalogo && $mensajeError !== '' && ($campoError === 'id_cliente' || str_contains($mensajeError, 'cliente'));
 $errorLineas = !$errorCatalogo && $mensajeError !== '' && !$errorCliente && http_response_code() !== 403;
+
 require __DIR__ . '/../includes/menu.php';
 ?>
 <div class="encabezado-vista">
@@ -201,14 +207,7 @@ require __DIR__ . '/../includes/menu.php';
                             <div class="campo factura-producto-campo">
                                 <label for="id_producto_<?= $indice ?>">Producto</label>
                                 <select id="id_producto_<?= $indice ?>" name="id_producto[]" data-producto-select required>
-                                    <?php
-                                    $opcionesLinea = str_replace(
-                                        '<option value="' . Formateador::escapar((string)$linea['id_producto']) . '"',
-                                        '<option value="' . Formateador::escapar((string)$linea['id_producto']) . '" selected',
-                                        $opcionesProductos
-                                    );
-                                    echo $opcionesLinea;
-                                    ?>
+                                    <?= renderizarOpcionesProductos($productos, (string)$linea['id_producto']) ?>
                                 </select>
                                 <span class="ayuda" data-detalle-producto>Selecciona un producto para consultar precio y existencias.</span>
                                 <span class="error-campo" data-error-producto hidden></span>

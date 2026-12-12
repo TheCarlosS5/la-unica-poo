@@ -1,15 +1,8 @@
 <?php
-/**
- * Archivo: crear_producto.php
- * Módulo: Productos — alta.
- * Propósito: agregar un producto al catálogo con unidad, stock inicial y precio vía ProductoServicio.
- * Puntos clave: exige CSRF en POST, valida reglas en el servicio y redirige con HTTP 303 en éxito.
- */
+// Formulario de registro de un nuevo producto en el catálogo.
 
 declare(strict_types=1);
 
-use LaUnica\Core\ConexionBD;
-use LaUnica\Core\ConfiguracionBD;
 use LaUnica\Core\Formateador;
 use LaUnica\Core\ManejadorErrores;
 use LaUnica\Core\Seguridad;
@@ -25,7 +18,7 @@ require __DIR__ . '/../config/conexion.php';
 $titulo = 'Crear producto';
 $seccionActiva = 'productos';
 $tokenCsrf = Seguridad::obtenerTokenCsrf();
-$mensajeExito = (($_GET['creado'] ?? '') === '1') ? 'Producto creado correctamente.' : '';
+$mensajeExito = ($_GET['creado'] ?? '') === '1' ? 'Producto creado correctamente.' : '';
 $mensajeError = '';
 $campoError = '';
 
@@ -45,10 +38,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $mensajeError = 'No se pudo validar la solicitud. Actualiza la página e inténtalo de nuevo.';
     } else {
         try {
-            $conexionBd = $bd ?? new ConexionBD(ConfiguracionBD::cargar());
             $servicioProductos = new ProductoServicio(
-                new ProductoRepositorio($conexionBd),
-                new AuditoriaRepositorio($conexionBd)
+                new ProductoRepositorio($bd),
+                new AuditoriaRepositorio($bd)
             );
             $servicioProductos->crear($nombreProducto, $unidadMedida, $stockInicial, $precioUnitario);
 
